@@ -47,6 +47,8 @@ window.APP_DATA = (function () {
     "13911111118", "15835683479", "13922242527", "13104676445", "15010678332",
     "13822895220", "19033620109", "14111111122", "15484615121", "13870260218"
   ];
+  var SAMPLE_ORDER_USER_ID = 271;
+  var SAMPLE_ORDER_ACCOUNT = "order_demo_15";
   var API_POOL = [
     ["企业基本信息", "工商信息", "0.10"], ["企业模糊搜索", "搜索查询", "0.01"],
     ["企业模糊搜索-v2", "搜索查询", "0.01"], ["股权穿透", "工商信息", "0.20"],
@@ -104,8 +106,31 @@ window.APP_DATA = (function () {
     });
   }
   users.sort(function (a, b) {
+    // 默认按注册时间由近到远，新注册用户在最上面
+    if (a.regTime !== b.regTime) return a.regTime < b.regTime ? 1 : -1;
     return a.id - b.id;
   });
+  var sampleOrderUser = users.find(function (u) {
+    return u.id === SAMPLE_ORDER_USER_ID;
+  });
+  if (sampleOrderUser) {
+    sampleOrderUser.account = SAMPLE_ORDER_ACCOUNT;
+    sampleOrderUser.type = "付费用户";
+    sampleOrderUser.trial = false;
+    sampleOrderUser.applyCount = 28;
+    sampleOrderUser.recharge = "128600.00";
+    sampleOrderUser.calls = 30520;
+    sampleOrderUser.remain = 69468;
+    sampleOrderUser.balance = "8885.54";
+    sampleOrderUser.customer = "杭州云图数据服务有限公司";
+    sampleOrderUser.followup = "关联订单分页样例";
+    sampleOrderUser.mark = "付费客户";
+    sampleOrderUser.sales = "贺桂良";
+    sampleOrderUser.trialTime = "2026-07-01 10:00:00";
+    sampleOrderUser.regTime = "2026-08-18 09:30:00";
+    sampleOrderUser.status = "正常";
+    sampleOrderUser.name = "订单样例用户";
+  }
 
   /* ---------- 申请试用 ---------- */
   var applies = [];
@@ -251,16 +276,18 @@ window.APP_DATA = (function () {
 
   /* ---------- 订单管理 ---------- */
   var orders = [];
-  function makeOrder(uid) {
-    var oType = $pick(["余额充值", "接口套餐", "包年套餐"]);
+  function makeOrder(uid, oType) {
     var amount = $money(0.1, 3000);
     var paid = $r() < 0.8 ? amount : "0.00";
     var status = $r() < 0.72 ? "已支付" : $pick(["待支付", "交易关闭", "退款中", "已退款"]);
     var interfaces = [];
-    var ifCount = $int(1, 3);
-    for (var ij = 0; ij < ifCount; ij++) {
-      var nm = API_POOL[$int(0, API_POOL.length - 1)][0];
-      if (interfaces.indexOf(nm) < 0) interfaces.push(nm);
+    var isRecharge = oType === "余额充值";
+    if (!isRecharge) {
+      var ifCount = $int(1, 3);
+      for (var ij = 0; ij < ifCount; ij++) {
+        var nm = API_POOL[$int(0, API_POOL.length - 1)][0];
+        if (interfaces.indexOf(nm) < 0) interfaces.push(nm);
+      }
     }
     return {
       no: "2026" + $pad($int(1, 8)) + $int(100000000000, 999999999999),
@@ -275,20 +302,41 @@ window.APP_DATA = (function () {
       status: status,
       openType: $r() < 0.6 ? "付费" : "试用",
       invoice: $pick(["未申请", "申请中", "已开票", "-"]),
-      validity: "2027-" + $pad($int(1, 12)) + "-" + $pad($int(1, 28)),
+      validity: isRecharge ? "-" : "2027-" + $pad($int(1, 12)) + "-" + $pad($int(1, 28)),
       times: $int(100, 50000),
       interfaces: interfaces,
-      openCount: $int(100, 50000),
-      remain: $int(0, 40000),
-      oStatus: $pick(["正常", "正常", "过期"])
+      openCount: isRecharge ? "-" : $int(100, 50000),
+      remain: isRecharge ? "-" : $int(0, 40000),
+      oStatus: isRecharge ? "-" : $pick(["正常", "正常", "过期"])
     };
   }
-  // 每位用户至少一条关联订单，再随机补充 60 条
+  // 每位用户固定三条关联订单：接口套餐、余额充值、包年套餐
   for (var uid = 162; uid <= 271; uid++) {
-    orders.push(makeOrder(uid));
+    orders.push(makeOrder(uid, "接口套餐"));
+    orders.push(makeOrder(uid, "余额充值"));
+    orders.push(makeOrder(uid, "包年套餐"));
   }
-  for (var oi = 0; oi < 60; oi++) {
-    orders.push(makeOrder(162 + $int(0, 109)));
+  orders.forEach(function (o) {
+    if (o.userId === SAMPLE_ORDER_USER_ID) o.account = SAMPLE_ORDER_ACCOUNT;
+  });
+  for (var sampleIdx = 0; sampleIdx < 12; sampleIdx++) {
+    var sampleType = ["接口套餐", "余额充值", "包年套餐"][sampleIdx % 3];
+    var sampleOrder = makeOrder(SAMPLE_ORDER_USER_ID, sampleType);
+    sampleOrder.no = "20260818" + ("0000" + (sampleIdx + 1)).slice(-4) + "271";
+    sampleOrder.account = SAMPLE_ORDER_ACCOUNT;
+    sampleOrder.handler = "分页样例";
+    sampleOrder.status = "已支付";
+    sampleOrder.paidAmount = sampleOrder.amount;
+    sampleOrder.payMethod = ["微信支付", "对公转账", "支付宝"][sampleIdx % 3];
+    sampleOrder.invoice = ["未申请", "申请中", "已开票"][sampleIdx % 3];
+    sampleOrder.openType = sampleIdx % 2 ? "付费" : "试用";
+    sampleOrder.time = "2026-08-" + $pad(18 - sampleIdx) + " " + $pad(10 + (sampleIdx % 8)) + ":00:00";
+    if (sampleType !== "余额充值") {
+      sampleOrder.interfaces = API_POOL.slice(sampleIdx % 5, (sampleIdx % 5) + 4).map(function (api) {
+        return api[0];
+      });
+    }
+    orders.push(sampleOrder);
   }
   orders.sort(function (x, y) {
     return y.time < x.time ? -1 : 1;

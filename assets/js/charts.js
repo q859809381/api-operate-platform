@@ -48,7 +48,7 @@ window.Charts = (function () {
     var labels = cfg.labels || [];
     var series = cfg.series || [];
     var height = cfg.height || 185;
-    var W = 680;
+    var W = container.clientWidth || 680;
     var H = height;
     var padL = cfg.padL != null ? cfg.padL : 46;
     var padR = 14;
@@ -89,7 +89,7 @@ window.Charts = (function () {
         x: padL - 8,
         y: y + 4,
         "text-anchor": "end",
-        "font-size": 11,
+        "font-size": 12,
         fill: "#86909c"
       });
       txt.textContent = fmtNum(val);
@@ -104,7 +104,7 @@ window.Charts = (function () {
         x: x,
         y: H - 8,
         "text-anchor": "middle",
-        "font-size": 11,
+        "font-size": 12,
         fill: "#86909c"
       });
       txt.textContent = lb;
@@ -259,7 +259,7 @@ window.Charts = (function () {
     cfg = cfg || {};
     var data = cfg.data || [];
     var height = cfg.height || 180;
-    var W = 680;
+    var W = container.clientWidth || 680;
     var H = height;
     var padL = 44;
     var padR = 12;
@@ -273,7 +273,7 @@ window.Charts = (function () {
     });
     var top = niceMax(maxV * 1.15);
     var n = data.length;
-    var bw = Math.min(36, (iw / n) * 0.5);
+    var bw = Math.min(34, Math.max(18, (iw / n) * 0.5));
 
     var svg = el("svg", {
       viewBox: "0 0 " + W + " " + H,
@@ -298,7 +298,7 @@ window.Charts = (function () {
         x: padL - 8,
         y: y + 4,
         "text-anchor": "end",
-        "font-size": 11,
+        "font-size": 12,
         fill: "#86909c"
       });
       txt.textContent = fmtNum(val);
@@ -325,7 +325,7 @@ window.Charts = (function () {
         x: x,
         y: H - 8,
         "text-anchor": "middle",
-        "font-size": 10.5,
+        "font-size": 12,
         fill: "#86909c"
       });
       lb.textContent = d.label;

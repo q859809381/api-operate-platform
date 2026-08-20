@@ -540,6 +540,7 @@ window.APP_DATA = (function () {
     invokeData: invokeData,
     invokeSummary: invokeSummary,
     apis: apis,
+    apiDrafts: [],
     apiCategories: ["工商信息", "司法诉讼", "检索查询", "搜索查询", "经营信息", "企业发展", "增值服务", "测试分类"],
     messages: messages,
     sms: smsList,

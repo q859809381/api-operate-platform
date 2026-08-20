@@ -9,6 +9,13 @@ window.App = (function () {
     user: null,
     page: {}, // route -> current page
     filter: {}, // route -> filter obj
+    apiListMode: "list",
+    editDraftId: null,
+    apiSort: {},
+    apiTestSelectedId: null,
+    apiTestOpenCats: {},
+    apiTestParams: {},
+    apiTestResponse: null,
     orderSort: {},
     lastViewedUserId: null,
     apiTab: "overview",
@@ -57,7 +64,10 @@ window.App = (function () {
     shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 1 1 5.1 2.1c-.9.8-1.2 1.2-1.2 2.4"/><path d="M12 17h.01"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
     eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -97,6 +107,36 @@ window.App = (function () {
         toastRoot.removeChild(t);
       }, 250);
     }, 1800);
+  }
+
+  function copyText(text) {
+    var done = function () {
+      toast("已复制");
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () {
+        fallbackCopyText(text);
+      });
+      return;
+    }
+    fallbackCopyText(text);
+  }
+
+  function fallbackCopyText(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      toast("已复制");
+    } catch (err) {
+      toast("复制失败");
+    }
+    document.body.removeChild(ta);
   }
 
   function openModal(opt) {
@@ -305,6 +345,8 @@ window.App = (function () {
       正常: ["tag--success", "dot--green"],
       已发送: ["tag--success", "dot--green"],
       上线: ["tag--success", "dot--green"],
+      测试: ["tag--warning", "dot--orange"],
+      定时: ["tag--warning", "dot--orange"],
       已读: ["tag--info", "dot--gray"],
       付费: ["tag--primary", "dot--green"],
       未读: ["tag--warning", "dot--orange"],
@@ -318,6 +360,7 @@ window.App = (function () {
       已退款: ["tag--info", "dot--gray"],
       已过期: ["tag--info", "dot--gray"],
       下线: ["tag--info", "dot--gray"],
+      草稿: ["tag--info", "dot--gray"],
       未发送: ["tag--info", "dot--gray"],
       我的草稿: ["tag--info", "dot--gray"],
       试用: ["tag--warning", "dot--orange"]
@@ -332,6 +375,24 @@ window.App = (function () {
   var currentRoute = "";
 
   function findNav(route) {
+    if (route === "api/create") {
+      return {
+        group: "",
+        title: apiCreatePageTitle(state.editApi),
+        parentTitle: "接口管理",
+        parentRoute: "api/list",
+        activeRoute: "api/list"
+      };
+    }
+    if (route === "api/test") {
+      return {
+        group: "",
+        title: "接口测试",
+        parentTitle: "接口管理",
+        parentRoute: "api/list",
+        activeRoute: "api/list"
+      };
+    }
     var out = null;
     D.nav.forEach(function (item) {
       if (item.route === route) {
@@ -355,10 +416,17 @@ window.App = (function () {
     var route = currentRoute || "statistics/api";
     var r = ROUTES[route] || ROUTES["statistics/api"];
     var nav = findNav(route);
-    var contentCls = route === "notice" ? "content content--flow" : "content";
+    var contentCls =
+      route === "notice"
+        ? "content content--flow"
+        : route === "api/create"
+        ? "content content--flow content--api-create"
+        : route === "api/test"
+        ? "content content--api-test"
+        : "content";
     var html =
       '<div class="layout">' +
-      renderSidebar(route) +
+      renderSidebar(nav.activeRoute || route) +
       '<div class="main">' +
       renderTopbar(nav) +
       '<div class="' + contentCls + '" id="content-slot">' +
@@ -369,6 +437,13 @@ window.App = (function () {
     bindTopbar();
     if (r && r.after) r.after(route);
     bindDateRangePickers(app);
+  }
+
+  function syncRouteHash(route) {
+    try {
+      var next = "#/" + route;
+      if (location.hash !== next) history.replaceState(null, "", next);
+    } catch (e) {}
   }
 
   function renderLogin() {
@@ -446,6 +521,7 @@ window.App = (function () {
     var bc =
       '<span>运营管理后台</span>' +
       (nav.group ? '<span class="sep">/</span><span>' + esc(nav.group) + "</span>" : "") +
+      (nav.parentRoute ? '<span class="sep">/</span><span class="breadcrumb-link" data-crumb-route="' + nav.parentRoute + '">' + esc(nav.parentTitle) + "</span>" : "") +
       '<span class="sep">/</span><b>' + esc(nav.title) + "</b>";
     return (
       '<header class="topbar">' +
@@ -465,6 +541,7 @@ window.App = (function () {
       el.addEventListener("click", function () {
         currentRoute = el.getAttribute("data-route");
         state.page[currentRoute] = 1;
+        syncRouteHash(currentRoute);
         render();
       });
     });
@@ -476,6 +553,13 @@ window.App = (function () {
   }
 
   function bindTopbar() {
+    app.querySelectorAll("[data-crumb-route]").forEach(function (el) {
+      el.addEventListener("click", function () {
+        currentRoute = el.getAttribute("data-crumb-route");
+        syncRouteHash(currentRoute);
+        render();
+      });
+    });
     var um = document.getElementById("user-menu");
     if (um) {
       um.addEventListener("click", function (e) {
@@ -3502,82 +3586,393 @@ window.App = (function () {
   };
 
   /* ---- 接口管理 ---- */
+  function apiSortState() {
+    state.apiSort = state.apiSort || {};
+    return state.apiSort;
+  }
+
+  function apiSortValue(a, key) {
+    if (key === "price") {
+      var price = parseFloat(a.price);
+      return isNaN(price) ? 0 : price;
+    }
+    if (key === "userCount" || key === "callCount") {
+      return Number(a[key] == null ? 0 : a[key]);
+    }
+    return String(a[key] == null ? "" : a[key]);
+  }
+
+  function apiDrafts() {
+    if (!D.apiDrafts) D.apiDrafts = [];
+    return D.apiDrafts;
+  }
+
+  function apiIsDraftMode() {
+    return state.apiListMode === "draft";
+  }
+
+  function apiCreatePageTitle(a) {
+    if (!a) return "添加接口";
+    var id = a.id || a.sourceApiId || "";
+    return "编辑接口" + (id ? "（ID：" + id + "）" : "");
+  }
+
+  function apiCreatePageHeadHtml(a) {
+    var schedule = a && a.status === "定时" && a.scheduleAt ? '<span class="api-title-schedule">定时上线：' + esc(a.scheduleAt) + "</span>" : "";
+    return (
+      '<div class="page-head"><div><div class="page-title">' +
+      esc(apiCreatePageTitle(a)) +
+      schedule +
+      "</div></div><div>" +
+      apiCreateActionsHtml() +
+      "</div></div>"
+    );
+  }
+
+  function apiIsLockedOnline(a) {
+    return !!(a && !state.editDraftId && a.status === "上线" && ((a.userCount || 0) > 0 || (a.callCount || 0) > 0));
+  }
+
+  function apiNowText() {
+    var d = new Date();
+    var pad = function (n) {
+      return n < 10 ? "0" + n : String(n);
+    };
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  }
+
+  function apiToDateTimeLocalValue(text) {
+    var source = text || apiNowText();
+    return String(source).replace(" ", "T").slice(0, 19);
+  }
+
+  function apiFormatScheduleTime(value) {
+    var v = String(value || "").trim();
+    if (!v) return "";
+    if (v.indexOf("T") >= 0) v = v.replace("T", " ");
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v)) v += ":00";
+    return v;
+  }
+
+  function apiNextId() {
+    var max = 0;
+    D.apis.forEach(function (a) {
+      var id = parseInt(a.id, 10);
+      if (!isNaN(id) && id > max) max = id;
+    });
+    return max + 1;
+  }
+
+  function apiNextDraftId() {
+    var max = 0;
+    apiDrafts().forEach(function (a) {
+      var id = parseInt(String(a.draftId || "").replace(/\D/g, ""), 10);
+      if (!isNaN(id) && id > max) max = id;
+    });
+    return "D" + String(max + 1).padStart(3, "0");
+  }
+
+  function apiFindDraft(id) {
+    return apiDrafts().find(function (x) {
+      return x.draftId === id;
+    });
+  }
+
+  function apiFindApi(id) {
+    return D.apis.find(function (x) {
+      return x.id === parseInt(id, 10);
+    });
+  }
+
+  function apiListData() {
+    var route = "api/list";
+    var f = state.filter[route] || (state.filter[route] = {});
+    var isDraft = apiIsDraftMode();
+    var rows = (isDraft ? apiDrafts() : D.apis).slice();
+    if (f.keyword) {
+      var kw = f.keyword.toLowerCase();
+      rows = rows.filter(function (a) {
+        return (
+          String(a.id || a.draftId || "").toLowerCase().indexOf(kw) >= 0 ||
+          String(a.draftId || "").toLowerCase().indexOf(kw) >= 0 ||
+          String(a.name || "").toLowerCase().indexOf(kw) >= 0 ||
+          String(a.category || "").toLowerCase().indexOf(kw) >= 0
+        );
+      });
+    }
+    if (!isDraft && f.status) {
+      rows = rows.filter(function (a) {
+        return a.status === f.status;
+      });
+    }
+    if (f.category) {
+      rows = rows.filter(function (a) {
+        return a.category === f.category;
+      });
+    }
+    if (f.updateStart || f.updateEnd) {
+      rows = rows.filter(function (a) {
+        var d = String(a.updateTime || "").slice(0, 10);
+        if (f.updateStart && d < f.updateStart) return false;
+        if (f.updateEnd && d > f.updateEnd) return false;
+        return true;
+      });
+    }
+    if (f.addStart || f.addEnd) {
+      rows = rows.filter(function (a) {
+        var d = String(a.addTime || "").slice(0, 10);
+        if (f.addStart && d < f.addStart) return false;
+        if (f.addEnd && d > f.addEnd) return false;
+        return true;
+      });
+    }
+    rows = rows.slice();
+    var sort = apiSortState();
+    if (sort.key && sort.dir) {
+      var dir = sort.dir === 1 ? 1 : -1;
+      rows.sort(function (a, b) {
+        var av = apiSortValue(a, sort.key);
+        var bv = apiSortValue(b, sort.key);
+        if (typeof av === "number" && typeof bv === "number") {
+          if (av === bv) return 0;
+          return av < bv ? -dir : dir;
+        }
+        return String(av).localeCompare(String(bv), "zh-CN") * dir;
+      });
+    }
+    return { rows: rows, total: rows.length, f: f, isDraft: isDraft };
+  }
+
+  function apiSortTh(key, name) {
+    return (
+      '<th>' +
+      '<div class="invoke-th-head">' +
+      '<span class="order-th-sort" data-api-sort="' + key + '" title="点击排序">' +
+      '<span class="order-th-name">' + esc(name) + "</span>" +
+      sortIndFrom(apiSortState(), key) +
+      "</span></div></th>"
+    );
+  }
+
+  function apiStatusTh(f) {
+    var selected = f.status || "";
+    var opts = ["上线", "定时", "下线"]
+      .map(function (o) {
+        return '<div class="thf-opt' + (selected === o ? " active" : "") + '" data-thf-opt="' + esc(o) + '">' + esc(o) + "</div>";
+      })
+      .join("");
+    return (
+      '<th>' +
+      '<div class="invoke-th-head">' +
+      '<span class="thf order-th-filter' + (selected ? " active" : "") + '" data-thf="status" title="筛选">' +
+      '<span class="thf-name order-th-name">状态</span>' +
+      '<span class="thf-icon">' + icon("filter") + "</span>" +
+      '<div class="thf-menu order-thf-menu" data-thf-menu="status">' +
+      '<div class="thf-opt' + (!selected ? " active" : "") + '" data-thf-opt="">全部</div>' +
+      opts +
+      "</div></span></div></th>"
+    );
+  }
+
+  function apiPlainTh(name) {
+    return "<th>" + esc(name) + "</th>";
+  }
+
+  function apiStatusHtml(a) {
+    if (a.status !== "定时") return tag(a.status);
+    return (
+      '<span class="api-scheduled-status">' +
+      tag(a.status) +
+      '<span class="api-schedule-help" data-tip="定时上线时间：' + esc(a.scheduleAt || "未设置") + '" title="查看定时上线时间">' +
+      icon("help") +
+      "</span></span>"
+    );
+  }
+
+  function apiTableHeadHtml(isDraft, f) {
+    var html =
+      "<th>接口ID</th><th>接口名称</th><th>接口分类</th>" +
+      apiSortTh("price", "单价（元/次）") +
+      (isDraft ? apiPlainTh("状态") : apiStatusTh(f));
+    if (!isDraft) {
+      html += apiSortTh("userCount", "接口用户数") + apiSortTh("callCount", "成功调用次数");
+    }
+    html += apiSortTh("updateTime", "最近修改时间") + apiSortTh("addTime", "添加时间") + "<th>操作</th>";
+    return html;
+  }
+
+  function apiListRowHtml(a, isDraft) {
+    var rowId = a.id || "自动生成";
+    var html =
+      "<tr><td class='cell-main'>" + esc(rowId) + "</td>" +
+      "<td><div class='api-cell'><div class='name'>" + esc(a.name) + "</div>" + (isDraft ? "<div class='id'>草稿编号：" + esc(a.draftId) + "</div>" : "") + "</div></td>" +
+      "<td>" + esc(a.category) + "</td>" +
+      '<td class="money">' + money(a.price) + "</td>" +
+      '<td class="api-status-cell"><span class="api-status-wrap">' + apiStatusHtml(a) + "</span></td>";
+    if (!isDraft) {
+      html += "<td>" + (a.userCount || 0) + "</td>" + "<td>" + (a.callCount || 0).toLocaleString() + "</td>";
+    }
+    html +=
+      "<td>" + esc(a.updateTime) + "</td>" +
+      "<td>" + esc(a.addTime) + "</td>" +
+      '<td><div class="ops ops--icon">';
+    if (isDraft) {
+      html +=
+        '<span class="link link--icon" data-view-draft="' + esc(a.draftId) + '" title="查看详情">' + icon("eye") + "</span>" +
+        '<span class="link link--icon" data-edit-draft="' + esc(a.draftId) + '" title="编辑">' + icon("edit") + "</span>" +
+        '<span class="link link--icon" data-publish-draft="' + esc(a.draftId) + '" title="上线">' + icon("check") + "</span>" +
+        '<span class="link link--icon text-danger" data-del-draft="' + esc(a.draftId) + '" title="删除">' + icon("trash") + "</span>";
+    } else {
+      html +=
+        '<span class="link link--icon" data-view-api="' + a.id + '" title="查看详情">' + icon("eye") + "</span>" +
+        '<span class="link link--icon" data-test-api="' + a.id + '" title="测试接口">' + icon("play") + "</span>" +
+        '<span class="link link--icon" data-edit-api="' + a.id + '" title="编辑">' + icon("edit") + "</span>" +
+        '<span class="link link--icon" data-toggle-api="' + a.id + '" title="' + (a.status === "上线" ? "下线" : "上线") + '">' + icon(a.status === "上线" ? "ban" : "check") + "</span>" +
+        '<span class="link link--icon text-danger" data-del-api="' + a.id + '" title="删除">' + icon("trash") + "</span>";
+    }
+    return html + "</div></td></tr>";
+  }
+
   ROUTES["api/list"] = {
     render: function () {
       var route = "api/list";
-      var rows = D.apis;
-      var total = rows.length;
+      var data = apiListData();
+      var f = data.f;
+      var rows = data.rows;
+      var total = data.total;
+      var isDraft = data.isDraft;
       var cur = state.page[route] || 1;
       var pageSize = fitRows(170);
       var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
       var html =
         pageHead(
-          "接口管理",
-          "开放平台接口的定价、上下线与维护",
-          '<button class="btn btn--primary" id="btn-add-api">' + icon("plus") + "添加接口</button>"
+          isDraft ? "接口草稿箱" : "接口管理",
+          "",
+          isDraft
+            ? '<button class="btn btn--primary" id="btn-add-api">' + icon("plus") + "添加接口</button>"
+            : '<button class="btn btn--ghost" id="btn-test-api-entry">' + icon("play") + "测试接口</button>" +
+              '<button class="btn btn--primary" id="btn-add-api">' + icon("plus") + "添加接口</button>"
         ) +
         filterBar(
           [
-            '<div class="filter-item"><label>状态</label><select class="select">' + selectOptions(["上线", "下线"], null) + "</select></div>",
-            '<div class="filter-item"><label>接口分类</label><select class="select">' + selectOptions(D.apiCategories, null) + "</select></div>",
-            '<div class="filter-item"><label>最近修改时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>',
-            '<div class="filter-item"><label>添加时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>'
+            '<div class="search-input search-input--wide">' + icon("search") + '<input class="input" data-api-f="keyword" placeholder="请输入接口ID/接口名称" value="' + esc(f.keyword || "") + '"></div>',
+            isDraft ? "" : '<div class="filter-item"><label>状态</label><select class="select" data-api-f="status">' + selectOptions(["上线", "定时", "下线"], f.status || "") + "</select></div>",
+            '<div class="filter-item"><label>接口分类</label><select class="select" data-api-f="category">' + selectOptions(D.apiCategories, f.category || "") + "</select></div>",
+            '<div class="filter-item"><label>最近修改时间</label><span class="date-range"><input class="input" data-api-f="updateStart" placeholder="开始日期" value="' + esc(f.updateStart || "") + '"><span class="dash">-</span><input class="input" data-api-f="updateEnd" placeholder="结束日期" value="' + esc(f.updateEnd || "") + '"></span></div>',
+            '<div class="filter-item"><label>添加时间</label><span class="date-range"><input class="input" data-api-f="addStart" placeholder="开始日期" value="' + esc(f.addStart || "") + '"><span class="dash">-</span><input class="input" data-api-f="addEnd" placeholder="结束日期" value="' + esc(f.addEnd || "") + '"></span></div>'
           ],
-          '<div class="search-input">' + icon("search") + '<input class="input" placeholder="请输入接口ID/接口名称"></div>' +
-            '<button class="btn btn--primary">查询</button>' +
-            '<button class="btn btn--ghost">草稿箱</button>'
+          isDraft ? '<button class="btn btn--ghost" id="btn-api-back-list">返回列表</button>' : '<button class="btn btn--ghost" id="btn-api-drafts">草稿箱</button>'
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
-        "<th>接口信息</th><th>接口分类</th><th>单价（元/次）</th><th>状态</th><th>接口用户数</th><th>成功调用次数</th><th>最近修改时间</th><th>添加时间</th><th>操作</th></tr></thead><tbody>";
-      slice.forEach(function (a) {
-        html +=
-          "<tr><td><div class='api-cell'><div class='name'>" + esc(a.name) + "</div><div class='id'>接口ID：" + a.id + "</div></div></td>" +
-          "<td>" + esc(a.category) + "</td>" +
-          '<td class="money">' + money(a.price) + "</td>" +
-          "<td>" + tag(a.status) + "</td>" +
-          "<td>" + a.userCount + "</td>" +
-          "<td>" + a.callCount.toLocaleString() + "</td>" +
-          "<td>" + esc(a.updateTime) + "</td>" +
-          "<td>" + esc(a.addTime) + "</td>" +
-          '<td><div class="ops">' +
-          '<span class="link" data-view-api="' + a.id + '">查看详情</span>' +
-          '<span class="link" data-edit-api="' + a.id + '">编辑</span>' +
-          '<span class="link' + (a.status === "上线" ? "" : "") + '" data-toggle-api="' + a.id + '">' + (a.status === "上线" ? "下线" : "上线") + "</span>" +
-          '<span class="link text-danger" data-del-api="' + a.id + '">删除</span>' +
-          "</div></td></tr>";
-      });
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table api-table' + (isDraft ? " api-table--draft" : "") + '"><thead><tr>' +
+        apiTableHeadHtml(isDraft, f) +
+        "</tr></thead><tbody>";
+      if (!slice.length) {
+        html += '<tr><td colspan="' + (isDraft ? 8 : 10) + '"><div class="table-empty">暂无数据</div></td></tr>';
+      } else {
+        slice.forEach(function (a) {
+          html += apiListRowHtml(a, isDraft);
+        });
+      }
       html += "</tbody></table></div>";
       html += '<div class="pagination" id="page-api">' + pagination(route, total, pageSize) + "</div></div></div>";
       return html;
     },
     after: function (route) {
+      var isDraft = apiIsDraftMode();
+      var f = state.filter[route] || (state.filter[route] = {});
+      app.querySelectorAll("[data-api-f]").forEach(function (el) {
+        var field = el.getAttribute("data-api-f");
+        if (field === "keyword") {
+          var commitKeyword = function (force) {
+            var kw = el.value.trim();
+            if (!force && kw === (f.keyword || "")) return;
+            f.keyword = kw;
+            state.page[route] = 1;
+            render();
+          };
+          el.addEventListener("blur", function (e) {
+            var next = e.relatedTarget;
+            if (next && next.closest && next.closest("button, .btn, .link, select, input, textarea, [role='button']")) {
+              var kw = el.value.trim();
+              if (kw !== (f.keyword || "")) f.keyword = kw;
+              return;
+            }
+            commitKeyword(false);
+          });
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitKeyword(true);
+            }
+          });
+          return;
+        }
+        el.addEventListener("change", function () {
+          f[field] = el.value;
+          state.page[route] = 1;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-api-sort]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var key = el.getAttribute("data-api-sort");
+          var s = apiSortState();
+          var dir = s.key === key ? ((s.dir || 0) % 3) + 1 : 1;
+          if (dir === 3) dir = 0;
+          state.apiSort = dir === 0 ? { key: null, dir: 0 } : { key: key, dir: dir };
+          state.page[route] = 1;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-thf]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var key = el.getAttribute("data-thf");
+          var menu = app.querySelector('[data-thf-menu="' + key + '"]');
+          var open = menu.classList.contains("show");
+          closeThfMenus(menu);
+          if (open) {
+            menu.classList.remove("show");
+            resetThfMenu(menu);
+          } else {
+            positionThfMenu(el, menu);
+          }
+        });
+      });
+      app.querySelectorAll("[data-thf-opt]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var menu = el.closest(".thf-menu");
+          var key = menu.getAttribute("data-thf-menu");
+          f[key] = el.getAttribute("data-thf-opt");
+          state.page[route] = 1;
+          render();
+        });
+      });
       app.querySelectorAll("[data-view-api]").forEach(function (el) {
         el.addEventListener("click", function () {
-          var a = D.apis.find(function (x) {
-            return x.id === parseInt(el.getAttribute("data-view-api"), 10);
-          });
+          var a = apiFindApi(el.getAttribute("data-view-api"));
           if (a) openApiDetail(a);
+        });
+      });
+      app.querySelectorAll("[data-test-api]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var a = apiFindApi(el.getAttribute("data-test-api"));
+          if (a) apiEnterTest(a);
         });
       });
       app.querySelectorAll("[data-edit-api]").forEach(function (el) {
         el.addEventListener("click", function () {
-          var a = D.apis.find(function (x) {
-            return x.id === parseInt(el.getAttribute("data-edit-api"), 10);
-          });
-          if (a) {
-            currentRoute = "api/create";
-            state.editApi = a;
-            render();
-          }
+          var a = apiFindApi(el.getAttribute("data-edit-api"));
+          if (a) apiEnterEditApi(a);
         });
       });
       app.querySelectorAll("[data-toggle-api]").forEach(function (el) {
         el.addEventListener("click", function () {
-          var a = D.apis.find(function (x) {
-            return x.id === parseInt(el.getAttribute("data-toggle-api"), 10);
-          });
+          var a = apiFindApi(el.getAttribute("data-toggle-api"));
           if (a) {
             a.status = a.status === "上线" ? "下线" : "上线";
+            a.scheduleAt = "";
             toast("接口「" + a.name + "」已" + a.status);
             render();
           }
@@ -3585,9 +3980,7 @@ window.App = (function () {
       });
       app.querySelectorAll("[data-del-api]").forEach(function (el) {
         el.addEventListener("click", function () {
-          var a = D.apis.find(function (x) {
-            return x.id === parseInt(el.getAttribute("data-del-api"), 10);
-          });
+          var a = apiFindApi(el.getAttribute("data-del-api"));
           if (a) {
             var mask = openModal({
               title: "删除接口",
@@ -3611,108 +4004,1334 @@ window.App = (function () {
           }
         });
       });
+      app.querySelectorAll("[data-view-draft]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var a = apiFindDraft(el.getAttribute("data-view-draft"));
+          if (a) openApiDetail(a);
+        });
+      });
+      app.querySelectorAll("[data-edit-draft]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var a = apiFindDraft(el.getAttribute("data-edit-draft"));
+          if (a) apiEnterEditDraft(a);
+        });
+      });
+      app.querySelectorAll("[data-publish-draft]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          apiPublishDraft(el.getAttribute("data-publish-draft"), "上线");
+        });
+      });
+      app.querySelectorAll("[data-del-draft]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          apiDeleteDraft(el.getAttribute("data-del-draft"));
+        });
+      });
       var add = document.getElementById("btn-add-api");
       if (add) {
         add.addEventListener("click", function () {
-          currentRoute = "api/create";
-          state.editApi = null;
+          apiEnterAddApi();
+        });
+      }
+      var testEntry = document.getElementById("btn-test-api-entry");
+      if (testEntry) {
+        testEntry.addEventListener("click", function () {
+          apiEnterTest(apiFindApi(state.apiTestSelectedId) || D.apis[0]);
+        });
+      }
+      var draftBtn = document.getElementById("btn-api-drafts");
+      if (draftBtn) {
+        draftBtn.addEventListener("click", function () {
+          state.apiListMode = "draft";
+          state.page[route] = 1;
           render();
         });
       }
-      bindPagination(app.querySelector("#page-api"), route, D.apis.length, fitRows(170));
+      var backList = document.getElementById("btn-api-back-list");
+      if (backList) {
+        backList.addEventListener("click", function () {
+          state.apiListMode = "list";
+          state.page[route] = 1;
+          render();
+        });
+      }
+      bindPagination(app.querySelector("#page-api"), route, apiListData().total, fitRows(170));
     }
   };
 
   function openApiDetail(a) {
-    var mask = openModal({
-      title: "接口详情 · " + a.name,
-      size: "modal--lg",
-      body:
-        '<div class="desc-grid" style="padding:0 0 16px">' +
-        '<div class="desc-item"><div class="k">接口ID</div><div class="v">' + a.id + "</div></div>" +
-        '<div class="desc-item"><div class="k">接口名称</div><div class="v">' + esc(a.name) + "</div></div>" +
-        '<div class="desc-item"><div class="k">接口分类</div><div class="v">' + esc(a.category) + "</div></div>" +
-        '<div class="desc-item"><div class="k">单价</div><div class="v">' + money(a.price) + " 元/次</div></div>" +
-        '<div class="desc-item"><div class="k">状态</div><div class="v">' + tag(a.status) + "</div></div>" +
-        '<div class="desc-item"><div class="k">接口用户数</div><div class="v">' + a.userCount + "</div></div>" +
-        '<div class="desc-item"><div class="k">成功调用次数</div><div class="v">' + a.callCount.toLocaleString() + "</div></div>" +
-        '<div class="desc-item"><div class="k">添加时间</div><div class="v">' + esc(a.addTime) + "</div></div>" +
-        "</div>" +
-        '<div class="card"><div class="card-head"><div class="card-title">接口调用信息</div></div>' +
-        '<div class="chart-body" id="chart-api-detail" style="padding:8px 16px 16px"></div></div>',
-      footer: '<button class="btn btn--primary" data-close>关闭</button>'
+    openApiPreviewModal(a, "接口详情");
+  }
+
+  function apiResetCreateState(a, draftId) {
+    state.editApi = a || null;
+    state.editDraftId = draftId || null;
+    state.apiCreateRef = String((a && (a.refId || a.sourceApiId || a.id)) || (D.apis[0] ? D.apis[0].id : ""));
+    state.apiCreateDocTab = "info";
+    state.apiCreateCategory = a ? a.category : "";
+    state.apiCreatePrices = a && a.priceItems ? a.priceItems.slice() : [];
+    state.apiCreatePackages = a && a.packages ? Object.assign({ balance: true, pkg: true, year: true }, a.packages) : { balance: true, pkg: true, year: true };
+    state.apiCreateDraft = a
+      ? {
+          name: a.name || "",
+          icon: a.icon || "",
+          price: a.price || "",
+          desc: a.desc || ""
+        }
+      : {};
+  }
+
+  function apiEnterAddApi() {
+    currentRoute = "api/create";
+    syncRouteHash(currentRoute);
+    apiResetCreateState(null, null);
+    render();
+  }
+
+  function apiEnterEditApi(a) {
+    currentRoute = "api/create";
+    syncRouteHash(currentRoute);
+    apiResetCreateState(a, null);
+    render();
+  }
+
+  function apiEnterEditDraft(a) {
+    currentRoute = "api/create";
+    syncRouteHash(currentRoute);
+    apiResetCreateState(a, a.draftId);
+    render();
+  }
+
+  function apiEnterTest(a) {
+    var target = a || apiFindApi(state.apiTestSelectedId) || D.apis[0];
+    if (target) {
+      state.apiTestSelectedId = target.id;
+      state.apiTestOpenCats = state.apiTestOpenCats || {};
+      state.apiTestOpenCats[target.category] = true;
+    }
+    currentRoute = "api/test";
+    syncRouteHash(currentRoute);
+    render();
+  }
+
+  function apiCollectCreatePayload(status, scheduleAt) {
+    apiSyncCreateDraftFromDom();
+    var base = state.editApi || {};
+    var draft = apiCreateDraftState();
+    var now = apiNowText();
+    var categoryEl = app.querySelector("[data-api-category-select]");
+    var refEl = app.querySelector("[data-api-ref]");
+    var refId = (refEl && refEl.value) || state.apiCreateRef || base.refId || base.sourceApiId || base.id || (D.apis[0] ? D.apis[0].id : "");
+    var sourceApiId = state.editDraftId ? base.sourceApiId : base.id;
+    return {
+      id: base.id || null,
+      sourceApiId: sourceApiId || null,
+      name: (draft.name || "").trim() || base.name || "未命名接口",
+      category: (categoryEl && categoryEl.value) || state.apiCreateCategory || base.category || D.apiCategories[0],
+      icon: draft.icon || base.icon || "",
+      price: (draft.price || "").trim() || base.price || "0.00",
+      desc: (draft.desc || "").trim() || base.desc || "",
+      refId: refId ? parseInt(refId, 10) : null,
+      packages: Object.assign({}, apiCreatePackageState()),
+      priceItems: apiCreatePriceItems().slice(),
+      status: status,
+      scheduleAt: status === "定时" ? scheduleAt || base.scheduleAt || "" : status === "草稿" ? base.scheduleAt || "" : "",
+      userCount: base.userCount || 0,
+      callCount: base.callCount || 0,
+      updateTime: now,
+      addTime: base.addTime || now
+    };
+  }
+
+  function apiApplyPayload(target, payload, status) {
+    target.name = payload.name;
+    target.category = payload.category;
+    target.icon = payload.icon;
+    target.price = payload.price;
+    target.desc = payload.desc;
+    target.refId = payload.refId;
+    target.packages = Object.assign({}, payload.packages);
+    target.priceItems = payload.priceItems.slice();
+    target.status = status;
+    target.scheduleAt = status === "定时" ? payload.scheduleAt || target.scheduleAt || "" : "";
+    target.updateTime = apiNowText();
+    if (!target.addTime) target.addTime = payload.addTime || target.updateTime;
+    if (target.userCount == null) target.userCount = payload.userCount || 0;
+    if (target.callCount == null) target.callCount = payload.callCount || 0;
+    return target;
+  }
+
+  function apiSaveCurrentAsDraft() {
+    var payload = apiCollectCreatePayload("草稿");
+    var draftId = apiNextDraftId();
+    var sourceId = state.editDraftId ? (payload.sourceApiId || null) : (state.editApi ? state.editApi.id : null);
+    var draft = Object.assign({}, payload, {
+      draftId: draftId,
+      sourceApiId: sourceId,
+      id: sourceId || "自动生成",
+      status: "草稿",
+      userCount: 0,
+      callCount: 0,
+      addTime: apiNowText(),
+      updateTime: apiNowText()
     });
-    mask.querySelector("[data-close]").addEventListener("click", function () {
+    apiDrafts().unshift(draft);
+    state.apiListMode = "draft";
+    currentRoute = "api/list";
+    syncRouteHash(currentRoute);
+    toast("接口已存为草稿");
+    render();
+  }
+
+  function apiPublishCurrent(status, scheduleAt) {
+    var payload = apiCollectCreatePayload(status, scheduleAt);
+    if (state.editDraftId) {
+      apiPublishDraft(state.editDraftId, status, payload);
+      return;
+    }
+    if (state.editApi) {
+      apiApplyPayload(state.editApi, payload, status);
+      currentRoute = "api/list";
+      state.apiListMode = "list";
+      syncRouteHash(currentRoute);
+      toast(status === "定时" ? "定时上线设置成功" : "接口修改成功");
+      render();
+      return;
+    }
+    var next = apiApplyPayload({ id: apiNextId() }, payload, status);
+    D.apis.unshift(next);
+    currentRoute = "api/list";
+    state.apiListMode = "list";
+    syncRouteHash(currentRoute);
+    toast(status === "定时" ? "定时上线设置成功" : "接口创建成功");
+    render();
+  }
+
+  function apiPublishDraft(draftId, status, payload) {
+    var draft = apiFindDraft(draftId);
+    if (!draft) return;
+    payload = payload || Object.assign({}, draft);
+    var target = draft.sourceApiId ? apiFindApi(draft.sourceApiId) : null;
+    if (target) {
+      apiApplyPayload(target, payload, status);
+      toast(status === "定时" ? "定时上线设置成功" : "草稿已发布并替换线上接口");
+    } else {
+      var next = apiApplyPayload({ id: apiNextId() }, payload, status);
+      D.apis.unshift(next);
+      toast(status === "定时" ? "定时上线设置成功" : "草稿已发布上线");
+    }
+    D.apiDrafts = apiDrafts().filter(function (x) {
+      return x.draftId !== draftId;
+    });
+    state.editDraftId = null;
+    state.editApi = null;
+    state.apiListMode = "list";
+    currentRoute = "api/list";
+    syncRouteHash(currentRoute);
+    render();
+  }
+
+  function apiDeleteDraft(draftId) {
+    var draft = apiFindDraft(draftId);
+    if (!draft) return;
+    var mask = openModal({
+      title: "删除草稿",
+      size: "modal--sm",
+      body: "确定删除草稿「" + esc(draft.name) + "」吗？",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--danger" data-ok>删除</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
       closeModal(mask);
     });
-    Charts.bars(document.getElementById("chart-api-detail"), {
-      data: [
-        { label: "周一", value: 126 },
-        { label: "周二", value: 182 },
-        { label: "周三", value: 148 },
-        { label: "周四", value: 214 },
-        { label: "周五", value: 196 },
-        { label: "周六", value: 88 },
-        { label: "周日", value: 64 }
-      ]
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      D.apiDrafts = apiDrafts().filter(function (x) {
+        return x.draftId !== draftId;
+      });
+      closeModal(mask);
+      toast("草稿已删除");
+      render();
+    });
+  }
+
+  function openApiScheduleModal() {
+    apiSyncCreateDraftFromDom();
+    var base = state.editApi || {};
+    var defaultTime = apiToDateTimeLocalValue(base.scheduleAt || apiNowText());
+    var mask = openModal({
+      title: "定时上线",
+      size: "modal--api-schedule",
+      body:
+        '<div class="api-schedule-form">' +
+        '<div class="form-item"><label><span class="req">*</span>上线时间</label>' +
+        '<input class="input" type="datetime-local" step="1" data-api-schedule-time value="' + esc(defaultTime) + '"></div>' +
+        '<div class="api-schedule-note">请选择接口定时上线的年月日时分秒。</div>' +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost btn--modal-muted" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-ok>确定</button>'
+    });
+    var input = mask.querySelector("[data-api-schedule-time]");
+    if (input) input.focus();
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      var time = apiFormatScheduleTime(input && input.value);
+      if (!time) {
+        toast("请选择上线时间");
+        if (input) input.focus();
+        return;
+      }
+      closeModal(mask);
+      apiPublishCurrent("定时", time);
     });
   }
 
   /* ---- 添加/编辑接口 ---- */
-  ROUTES["api/create"] = {
+  function apiCreateSlug(a) {
+    var map = {
+      企业基本信息: "company_basic_query",
+      企业模糊搜索: "company_fuzzy_search",
+      "企业模糊搜索-v2": "company_fuzzy_search_v2",
+      股权穿透: "equity_penetration",
+      十大受益人: "top_beneficiary",
+      最终受益人: "final_beneficiary",
+      合作风险排查: "cooperation_risk",
+      企业公开联系方式: "company_public_contact"
+    };
+    return map[a.name] || ("api_" + a.id);
+  }
+
+  function apiCreateLinkedApi(a) {
+    var targetId = state.apiCreateRef || (a && a.id);
+    var found = D.apis.find(function (x) {
+      return x.id === parseInt(targetId, 10);
+    });
+    return found || D.apis[0] || a || {};
+  }
+
+  function apiDocModel(a) {
+    var api = a || {};
+    var name = api.name || "企业基本信息";
+    var slug = apiCreateSlug(api);
+    var endpoint = "https://gtw.qyxqk.com/wdyl/openapi/" + slug + "/";
+    var bodyKey = name.indexOf("搜索") >= 0 ? "keyword" : "key";
+    var bodyDesc = name.indexOf("搜索") >= 0 ? "企业名称/统一社会信用代码/注册号" : "关键词(企业id/企业完整名称/社会统一信用代码/注册号)";
+    var sample = {
+      code: "200",
+      msg: "查询成功",
+      data: {
+        BASIC: {
+          ENTSTATUS: "经营状态",
+          entid: "企业id",
+          fulltitle: "完整行业代码对应中文链路名称",
+          REGCAP_CN: "注册资本名称(GS)",
+          UNISCID: "统一信用代码",
+          FRNAME: "法人姓名",
+          REGNO: "工商注册号"
+        }
+      }
+    };
+    return {
+      name: name,
+      category: api.category || "工商信息",
+      endpoint: endpoint,
+      method: "POST",
+      format: "JSON",
+      auth: [
+        ["APPID", "是", "用户appid", "kbQGEsHVE"],
+        ["SIGN", "是", "验签加密值，请求APPID + 请求时间戳 + APPID对应secret + 拼接STR", "04473b39f402b6dbef9a0b020fef8059"],
+        ["TIMESTAMP", "是", "时间戳", "2026-08-19 15:38:23"]
+      ],
+      body: [[bodyKey, "string", "是", bodyDesc, "91310118MA1JNHKW7F"]],
+      fields: [
+        ["code", "string", "1", "状态码"],
+        ["msg", "string", "1", "返回状态说明"],
+        ["data", "Object", "1", "返回列表"],
+        ["BASIC", "Object", "2", "企业基本信息"],
+        ["entid", "string", "3", "企业id"],
+        ["fulltitle", "string", "3", "完整行业代码对应中文链路名称"],
+        ["REGCAP_CN", "string", "3", "注册资本名称(GS)"],
+        ["UNISCID", "string", "3", "统一信用代码"],
+        ["FRNAME", "string", "3", "法人姓名"],
+        ["REGNO", "string", "3", "工商注册号"],
+        ["region_name", "string", "3", "地区名"],
+        ["INDUSTRYCO", "string", "3", "行业代码"]
+      ],
+      errors: [
+        ["200", "交易成功"],
+        ["401", "网关验证失败"],
+        ["403", "服务器收到请求，但是拒绝提供服务，可能是因为客户端未经身份认证或授权。"],
+        ["404", "客户端请求的资源不存在，例如输入了错误的URL。"],
+        ["500", "服务器遇到意外情况，无法完成请求。"],
+        ["503", "服务器当前不能处理客户端的请求，一段时间后可能恢复正常。"]
+      ],
+      signCode: [
+        "SIGN = MD5( APPID + TIMESTAMP + secret + 拼接STR ).toLowerCase()",
+        "拼接STR 生成规则：将请求 JSON Body 中所有 key 按字母升序排列，依次取对应 value 值拼接在一起，无分隔符。"
+      ].join("\n"),
+      requestExample: JSON.stringify({ key: "91310118MA1JNHKW7F" }, null, 2),
+      responseExample: JSON.stringify(sample, null, 2),
+      sampleCode: [
+        "using System;",
+        "using System.Net.Http;",
+        "using System.Text;",
+        "",
+        "// " + name + " 接口调用示例",
+        "var apiEndpoint = \"" + endpoint + "\";",
+        "var requestBody = \"{\\\"key\\\":\\\"91310118MA1JNHKW7F\\\"}\";",
+        "var client = new HttpClient();",
+        "var response = await client.PostAsync(apiEndpoint, new StringContent(requestBody, Encoding.UTF8, \"application/json\"));"
+      ].join("\n")
+    };
+  }
+
+  function apiDocTable(headers, rows, tokenFirst) {
+    var html = '<div class="table-wrap"><table class="api-doc-table"><thead><tr>';
+    headers.forEach(function (h) {
+      html += "<th>" + esc(h) + "</th>";
+    });
+    html += "</tr></thead><tbody>";
+    rows.forEach(function (r) {
+      html += "<tr>";
+      r.forEach(function (cell, idx) {
+        var content = esc(cell);
+        if (cell === "是") content = '<span class="api-required">是</span>';
+        if (tokenFirst && idx === 0) content = '<span class="api-field-token">' + esc(cell) + "</span>";
+        html += "<td>" + content + "</td>";
+      });
+      html += "</tr>";
+    });
+    return html + "</tbody></table></div>";
+  }
+
+  function apiCodeBlock(code) {
+    return '<pre class="api-code-block"><code>' + esc(code) + "</code></pre>";
+  }
+
+  var API_DOC_SECTION_KEYS = ["info", "params", "fields", "errors", "samples", "doc"];
+
+  function apiDocSection(key, title, body) {
+    return (
+      '<section class="api-doc-section" id="api-doc-' + key + '" data-api-doc-section="' + key + '">' +
+      '<div class="api-doc-section-title">' + esc(title) + "</div>" +
+      '<div class="api-doc-section-body">' + body + "</div>" +
+      "</section>"
+    );
+  }
+
+  function apiDocInfoBlock(doc) {
+    return apiDocSection(
+      "info",
+      "基本信息",
+      '<div class="api-doc-desc-grid">' +
+        '<div class="api-doc-desc-item api-doc-desc-item--endpoint"><span>接口地址：</span><b title="' + esc(doc.endpoint) + '">' + esc(doc.endpoint) + '</b><button type="button" class="api-doc-copy-btn" data-api-copy="' + esc(doc.endpoint) + '" title="复制接口地址" aria-label="复制接口地址">' + icon("copy") + "</button></div>" +
+        '<div class="api-doc-desc-item"><span>请求方式：</span><b>' + esc(doc.method) + "</b></div>" +
+        '<div class="api-doc-desc-item"><span>返回格式：</span><b>' + esc(doc.format) + "</b></div>" +
+      "</div>"
+    );
+  }
+
+  function apiDocParamBlock(doc) {
+    return (
+      apiDocSection(
+        "params",
+        "请求参数",
+        '<div class="api-doc-subtitle api-doc-subtitle--with-note"><span>鉴权说明</span><em>所有接口请求头必须携带以下三个字段：</em></div>' +
+          apiDocTable(["名称", "必填", "描述", "示例"], doc.auth, true) +
+          '<div class="api-doc-subtitle">签名规则</div>' +
+          apiCodeBlock(doc.signCode) +
+          '<div class="api-doc-subtitle">请求参数（Body）</div>' +
+          apiDocTable(["参数名", "类型", "必填", "描述", "示例"], doc.body, true) +
+          '<div class="api-doc-subtitle">请求示例</div>' +
+          apiCodeBlock(doc.requestExample)
+      )
+    );
+  }
+
+  function apiDocFieldsBlock(doc) {
+    return apiDocSection(
+      "fields",
+      "字段说明",
+      apiDocTable(["名称", "类型", "层级", "描述"], doc.fields, true) +
+        '<div class="api-doc-subtitle">返回示例</div>' +
+        apiCodeBlock(doc.responseExample)
+    );
+  }
+
+  function apiDocErrorsBlock(doc) {
+    return apiDocSection("errors", "错误代码", apiDocTable(["状态码", "说明"], doc.errors, false));
+  }
+
+  function apiDocSampleBlock(doc) {
+    return apiDocSection(
+      "samples",
+      "示例代码",
+      '<div class="api-code-tabs"><span class="active">C#</span><span>Java</span><span>PHP</span><span>Python</span><span>Node.js</span></div>' + apiCodeBlock(doc.sampleCode)
+    );
+  }
+
+  function apiDocDownloadBlock(doc) {
+    return apiDocSection(
+      "doc",
+      "接口文档",
+      '<div class="api-doc-download"><button class="btn btn--primary" data-api-download-doc>' + icon("download") + "下载接口文档</button></div>"
+    );
+  }
+
+  function apiDocTabsHtml() {
+    var active = state.apiCreateDocTab || "info";
+    var tabs = [
+      ["info", "接口信息"],
+      ["params", "请求参数"],
+      ["fields", "字段说明"],
+      ["errors", "错误代码"],
+      ["samples", "示例代码"],
+      ["doc", "接口文档"]
+    ];
+    return tabs
+      .map(function (t) {
+        return '<button class="api-doc-tab' + (active === t[0] ? " active" : "") + '" data-api-doc-tab="' + t[0] + '">' + t[1] + "</button>";
+      })
+      .join("");
+  }
+
+  function apiDocContentHtml(api) {
+    var doc = apiDocModel(api);
+    return apiDocInfoBlock(doc) + apiDocParamBlock(doc) + apiDocFieldsBlock(doc) + apiDocErrorsBlock(doc) + apiDocSampleBlock(doc) + apiDocDownloadBlock(doc);
+  }
+
+  function apiDocSetActiveTab(key) {
+    state.apiCreateDocTab = key;
+    app.querySelectorAll("[data-api-doc-tab]").forEach(function (el) {
+      el.classList.toggle("active", el.getAttribute("data-api-doc-tab") === key);
+    });
+  }
+
+  function apiDocScrollTo(key) {
+    var target = app.querySelector('[data-api-doc-section="' + key + '"]');
+    if (!target) return;
+    apiDocSetActiveTab(key);
+    var content = app.querySelector(".content");
+    var tabs = app.querySelector(".api-doc-tabs");
+    if (!content || !tabs) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    var stickyBottom = content.getBoundingClientRect().top + tabs.offsetHeight;
+    var nextTop = content.scrollTop + target.getBoundingClientRect().top - stickyBottom;
+    content.scrollTo({ top: nextTop, behavior: "smooth" });
+  }
+
+  function apiDocSyncActiveTab() {
+    var content = app.querySelector(".content");
+    if (!content) return;
+    if (content.scrollTop + content.clientHeight >= content.scrollHeight - 2) {
+      apiDocSetActiveTab(API_DOC_SECTION_KEYS[API_DOC_SECTION_KEYS.length - 1]);
+      return;
+    }
+    var tabs = app.querySelector(".api-doc-tabs");
+    var top = (tabs ? tabs.getBoundingClientRect().bottom : content.getBoundingClientRect().top) + 6;
+    var current = API_DOC_SECTION_KEYS[0];
+    API_DOC_SECTION_KEYS.forEach(function (key) {
+      var sec = app.querySelector('[data-api-doc-section="' + key + '"]');
+      if (sec && sec.getBoundingClientRect().top <= top) current = key;
+    });
+    apiDocSetActiveTab(current);
+  }
+
+  function apiCreateActionsHtml() {
+    return (
+      '<div class="api-create-actions">' +
+      '<button class="btn btn--ghost" id="btn-api-cancel">' + icon("close") + "取消</button>" +
+      '<button class="btn btn--ghost" id="btn-api-preview">' + icon("eye") + "预览</button>" +
+      '<button class="btn btn--ghost" id="btn-api-draft">' + icon("order") + "存为草稿</button>" +
+      '<button class="btn btn--primary" id="btn-api-schedule">' + icon("clock") + "定时上线</button>" +
+      '<button class="btn btn--primary" id="btn-api-online">' + icon("check") + "立即上线</button>" +
+      "</div>"
+    );
+  }
+
+  function apiCreatePackageState() {
+    if (!state.apiCreatePackages) {
+      state.apiCreatePackages = { balance: true, pkg: true, year: true };
+    }
+    return state.apiCreatePackages;
+  }
+
+  function apiCreatePriceItems() {
+    if (!state.apiCreatePrices) {
+      state.apiCreatePrices = [];
+    }
+    return state.apiCreatePrices;
+  }
+
+  function apiCreateDraftState() {
+    if (!state.apiCreateDraft) {
+      state.apiCreateDraft = {};
+    }
+    return state.apiCreateDraft;
+  }
+
+  function apiSyncCreateDraftFromDom() {
+    var draft = apiCreateDraftState();
+    var fields = [
+      ["name", "[data-api-create-name]"],
+      ["icon", "[data-api-create-icon]"],
+      ["price", "[data-api-create-price]"],
+      ["desc", "[data-api-create-desc]"]
+    ];
+    fields.forEach(function (entry) {
+      var el = app.querySelector(entry[1]);
+      if (el) draft[entry[0]] = el.value;
+    });
+  }
+
+  function apiCreateDraftValue(key, fallback) {
+    var draft = apiCreateDraftState();
+    return draft[key] != null ? draft[key] : fallback;
+  }
+
+  function apiPriceAmountValue(item) {
+    var n = parseFloat(String(item && item.amount != null ? item.amount : "").replace(/[,\s￥元]/g, ""));
+    return isNaN(n) ? 0 : n;
+  }
+
+  function apiPriceCountValue(item) {
+    var n = Number(String(item && item.count != null ? item.count : "").replace(/[,\s次]/g, ""));
+    return isNaN(n) ? 0 : n;
+  }
+
+  function apiSortedPriceItems(dir) {
+    return apiCreatePriceItems()
+      .map(function (item, idx) {
+        return { item: item, idx: idx };
+      })
+      .sort(function (a, b) {
+        var diff = apiPriceAmountValue(a.item) - apiPriceAmountValue(b.item);
+        if (diff === 0) diff = apiPriceCountValue(a.item) - apiPriceCountValue(b.item);
+        return dir === "desc" ? -diff : diff;
+      });
+  }
+
+  function apiSortedPreviewPriceItems(data) {
+    return (data.priceItems || [])
+      .map(function (item, idx) {
+        return { item: item, idx: idx };
+      })
+      .sort(function (a, b) {
+        var diff = apiPriceAmountValue(a.item) - apiPriceAmountValue(b.item);
+        if (diff === 0) diff = apiPriceCountValue(a.item) - apiPriceCountValue(b.item);
+        return diff;
+      });
+  }
+
+  function apiPreviewSelectedAmount(data) {
+    var sorted = apiSortedPreviewPriceItems(data);
+    if (data.packages.pkg && sorted.length) {
+      return apiPriceAmountValue(sorted[0].item);
+    }
+    return data.packages.balance ? 300 : 0;
+  }
+
+  function apiPreviewAmountText(amount) {
+    return amount === 0 ? "0" : money(amount);
+  }
+
+  function apiCreatePriceHtml() {
+    var items = apiSortedPriceItems("asc");
+    var chips = items
+      .map(function (entry) {
+        var item = entry.item;
+        return (
+          '<span class="api-price-chip" data-api-price-index="' + entry.idx + '">' +
+          '<span class="api-price-chip-main"><strong>' + esc(item.amount) + "元</strong><em>/</em><strong>" + esc(item.count) + "次</strong></span>" +
+          '<button class="api-price-chip-close" data-api-price-remove="' + entry.idx + '" title="删除接口套餐价格">' + icon("close") + "</button>" +
+          "</span>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="api-price-field">' +
+      '<div class="api-price-chip-list">' + chips + "</div>" +
+      '<button class="btn btn--text api-price-add" data-api-price-add>' + icon("plus") + "添加接口套餐价格</button>" +
+      '<span class="api-price-limit">(最多可添加4个)</span>' +
+      "</div>"
+    );
+  }
+
+  function apiBaseFormHtml(a) {
+    var category = state.apiCreateCategory || (a ? a.category : "");
+    var packages = apiCreatePackageState();
+    var name = apiCreateDraftValue("name", a ? a.name : "");
+    var iconValue = apiCreateDraftValue("icon", "");
+    var price = apiCreateDraftValue("price", a ? a.price : "");
+    var desc = apiCreateDraftValue("desc", a ? "返回企业基本信息，包含工商注册、股东、主要人员等字段。" : "");
+    var packageSettings = packages.pkg ? apiCreatePriceHtml() : "";
+    return (
+      '<section class="api-create-section">' +
+      '<div class="api-create-section-head"><div class="api-create-section-title">接口基础信息维护</div></div>' +
+      '<div class="api-create-section-body"><div class="api-base-grid">' +
+      '<div class="form-item"><label><span class="req">*</span>接口分类</label><div class="api-inline-field"><select class="select" data-api-category-select>' + selectOptions(D.apiCategories, category, "接口分类") + '</select><button class="btn btn--text" data-api-category-add>新增</button></div></div>' +
+      '<div class="form-item"><label><span class="req">*</span>接口名称</label><input class="input" data-api-create-name value="' + esc(name) + '" placeholder="请输入接口名称"></div>' +
+      '<div class="form-item"><label>接口图标</label><input class="input" data-api-create-icon value="' + esc(iconValue) + '" placeholder="输入图片base64编码，例如：data:image/png;base64,..."></div>' +
+      '<div class="form-item"><label><span class="req">*</span>价格</label><div class="api-unit-field"><input class="input" data-api-create-price value="' + esc(price) + '" placeholder="请输入价格"><span>元/次</span></div></div>' +
+      '<div class="form-item--full"><label>接口描述</label><input class="input" data-api-create-desc value="' + esc(desc) + '" placeholder="请输入接口描述"></div>' +
+      '<div class="form-item--full api-package-field"><label><span class="req">*</span>适用套餐</label><div class="api-checks api-checks--packages">' +
+      '<label class="api-check"><input type="checkbox" data-api-package="balance" ' + (packages.balance ? "checked" : "") + ">余额套餐</label>" +
+      '<div class="api-package-option api-package-option--pkg"><label class="api-check"><input type="checkbox" data-api-package="pkg" ' + (packages.pkg ? "checked" : "") + ">接口套餐</label>" + packageSettings + "</div>" +
+      '<label class="api-check"><input type="checkbox" data-api-package="year" ' + (packages.year ? "checked" : "") + ">包年套餐</label>" +
+      "</div></div>" +
+      "</div></div></section>"
+    );
+  }
+
+  function openApiPriceModal() {
+    if (apiCreatePriceItems().length >= 4) {
+      toast("接口套餐价格最多添加4个");
+      return;
+    }
+    var mask = openModal({
+      title: "添加接口套餐价格",
+      size: "modal--api-price",
+      body:
+        '<div class="api-price-modal-form">' +
+        '<label class="api-price-modal-input"><input class="input" inputmode="decimal" data-api-price-amount><span>元</span></label>' +
+        '<em>/</em>' +
+        '<label class="api-price-modal-input"><input class="input" inputmode="numeric" data-api-price-count><span>次</span></label>' +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost btn--modal-muted" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-ok>确定</button>'
+    });
+    var amountInput = mask.querySelector("[data-api-price-amount]");
+    var countInput = mask.querySelector("[data-api-price-count]");
+    amountInput.focus();
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      var amount = (amountInput.value || "").trim();
+      var count = (countInput.value || "").trim();
+      if (!amount || !count) {
+        toast("请填写价格和次数");
+        (!amount ? amountInput : countInput).focus();
+        return;
+      }
+      apiSyncCreateDraftFromDom();
+      apiCreatePriceItems().push({ amount: amount, count: count });
+      closeModal(mask);
+      render();
+    });
+  }
+
+  function openApiCategoryModal() {
+    var mask = openModal({
+      title: "新增接口分类",
+      size: "modal--api-category",
+      body:
+        '<div class="api-category-form">' +
+        '<div class="api-category-row"><label>填写类别名称:</label><input class="input" data-api-category-name></div>' +
+        '<div class="api-category-row"><label>上传类别图标:</label><input class="input" data-api-category-icon placeholder="输入图片base64编码，例如：data:image/png;base64,iVBORw0KG..."></div>' +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost btn--modal-muted" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-ok>确定</button>'
+    });
+    var nameInput = mask.querySelector("[data-api-category-name]");
+    var iconInput = mask.querySelector("[data-api-category-icon]");
+    if (nameInput) nameInput.focus();
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      var name = (nameInput.value || "").trim();
+      if (!name) {
+        toast("请填写类别名称");
+        nameInput.focus();
+        return;
+      }
+      if (D.apiCategories.indexOf(name) < 0) {
+        D.apiCategories.push(name);
+      }
+      state.apiCategoryIcons = state.apiCategoryIcons || {};
+      state.apiCategoryIcons[name] = (iconInput.value || "").trim();
+      state.apiCreateCategory = name;
+      closeModal(mask);
+      toast("接口分类已新增");
+      render();
+    });
+  }
+
+  function apiRelationHtml(api) {
+    var selected = api || D.apis[0] || {};
+    var locked = apiIsLockedOnline(state.editApi);
+    var opts = D.apis
+      .map(function (item) {
+        var label = item.name + " - /wdyl/openapi/" + apiCreateSlug(item) + "/";
+        return { value: String(item.id), label: label };
+      });
+    return (
+      '<section class="api-create-section api-relation-section">' +
+      '<div class="api-create-section-head"><div class="api-create-section-title">关联接口</div></div>' +
+      '<div class="api-create-section-body"><div class="api-relation-row">' +
+      '<label>关联接口：</label><select class="select" data-api-ref' + (locked ? " disabled" : "") + ">" + selectRequiredOptions(opts, String(selected.id || "")) + "</select>" +
+      (locked ? '<div class="api-relation-note">该接口已正式上线且存在用户或调用数据，关联接口不可调整。</div>' : "") +
+      "</div></div></section>"
+    );
+  }
+
+  function apiInfoPanelHtml(api) {
+    return (
+      '<section class="api-create-section api-info-section">' +
+      '<div class="api-doc-tabs">' + apiDocTabsHtml() + "</div>" +
+      '<div class="api-info-body">' + apiDocContentHtml(api) + "</div>" +
+      "</section>"
+    );
+  }
+
+  function apiDefaultPreviewPriceItems(api) {
+    var price = parseFloat(api && api.price);
+    var mid = isNaN(price) ? 10 : Math.max(10, Math.round(price * 1500));
+    return [
+      { amount: "0", count: "5" },
+      { amount: String(mid), count: "150" },
+      { amount: "1000", count: "20000" }
+    ];
+  }
+
+  function apiRecordPackages(api) {
+    return api && api.packages ? Object.assign({ balance: true, pkg: true, year: true }, api.packages) : { balance: true, pkg: true, year: true };
+  }
+
+  function apiRecordPriceItems(api) {
+    if (api && api.priceItems && api.priceItems.length) return api.priceItems.slice();
+    return apiDefaultPreviewPriceItems(api);
+  }
+
+  function apiCreatePreviewData(api, useDom) {
+    api = api || {};
+    var nameEl = useDom ? app.querySelector("[data-api-create-name]") : null;
+    var priceEl = useDom ? app.querySelector("[data-api-create-price]") : null;
+    var descEl = useDom ? app.querySelector("[data-api-create-desc]") : null;
+    var price = (priceEl && priceEl.value.trim()) || api.price || "0.10";
+    return {
+      id: api.id || "自动生成",
+      name: (nameEl && nameEl.value.trim()) || api.name || "企业基本信息",
+      price: price,
+      desc:
+        (descEl && descEl.value.trim()) ||
+        api.desc ||
+        "根据企业id/企业完整名称/社会统一信用代码查询企业基本信息，包括统一信用代码、注册资本、经营范围等字段的详细信息",
+      packages: useDom ? apiCreatePackageState() : apiRecordPackages(api),
+      priceItems: useDom ? apiCreatePriceItems().slice() : apiRecordPriceItems(api)
+    };
+  }
+
+  function apiPreviewPackageTiles(data) {
+    var sorted = apiSortedPreviewPriceItems(data);
+    if (!sorted.length) {
+      return '<div class="api-preview-empty">暂未添加接口套餐价格</div>';
+    }
+    return sorted
+      .map(function (entry, idx) {
+        var item = entry.item;
+        var amount = apiPriceAmountValue(item);
+        var count = esc(numVal(item.count));
+        if (amount === 0) {
+          return (
+            '<button type="button" class="api-preview-package-tile api-preview-package-tile--free' + (idx === 0 ? " active" : "") + '" data-api-preview-package-amount="' + amount + '">' +
+            '<span class="api-preview-free-label">免费试用<strong>' + count + "</strong>次</span>" +
+            "</button>"
+          );
+        }
+        return (
+          '<button type="button" class="api-preview-package-tile' + (idx === 0 ? " active" : "") + '" data-api-preview-package-amount="' + amount + '">' +
+          '<strong>' + esc(money(item.amount)) + "</strong><span> 元/" + esc(numVal(item.count)) + "次</span>" +
+          "</button>"
+        );
+      })
+      .join("");
+  }
+
+  function apiPreviewHeroHtml(data) {
+    var hasFreeTrial = data.priceItems.some(function (item) {
+      return apiPriceAmountValue(item) === 0;
+    });
+    var packageRow = data.packages.pkg
+      ? '<div class="api-preview-package-row">' +
+        '<div class="api-preview-package-label">接口<br>套餐</div>' +
+        (hasFreeTrial ? "" : '<button type="button" class="api-preview-service-btn" disabled>联系客服开通试用</button>') +
+        apiPreviewPackageTiles(data) +
+        "</div>"
+      : "";
+    var selectedAmount = apiPreviewSelectedAmount(data);
+    var balance = '<div class="api-preview-balance"><strong data-api-preview-selected-price>' + esc(apiPreviewAmountText(selectedAmount)) + '</strong><span>元</span></div>';
+    return (
+      '<section class="api-preview-hero">' +
+      '<div class="api-preview-head">' +
+      '<div class="api-preview-icon">' + icon("api") + "</div>" +
+      '<div class="api-preview-title-wrap">' +
+      '<div class="api-preview-title">' + esc(data.name) + '<span>（接口ID：' + esc(data.id) + "）</span></div>" +
+      '<div class="api-preview-price">价格：<strong>￥' + esc(money(data.price)) + "</strong>/次</div>" +
+      "</div></div>" +
+      '<div class="api-preview-desc"><span>描述：</span>' + esc(data.desc) + "</div>" +
+      balance +
+      packageRow +
+      "</section>"
+    );
+  }
+
+  function bindApiPreviewModal(mask) {
+    var body = mask.querySelector(".api-preview-modal-body");
+    var selectedPrice = mask.querySelector("[data-api-preview-selected-price]");
+    mask.querySelectorAll("[data-api-preview-package-amount]").forEach(function (el) {
+      el.addEventListener("click", function () {
+        mask.querySelectorAll("[data-api-preview-package-amount]").forEach(function (tile) {
+          tile.classList.toggle("active", tile === el);
+        });
+        var amount = parseFloat(el.getAttribute("data-api-preview-package-amount"));
+        if (selectedPrice) selectedPrice.textContent = apiPreviewAmountText(isNaN(amount) ? 0 : amount);
+      });
+    });
+    mask.querySelectorAll("[data-api-copy]").forEach(function (el) {
+      el.addEventListener("click", function () {
+        copyText(el.getAttribute("data-api-copy") || "");
+      });
+    });
+    mask.querySelectorAll("[data-api-doc-tab]").forEach(function (el) {
+      el.addEventListener("click", function () {
+        var key = el.getAttribute("data-api-doc-tab");
+        var target = mask.querySelector('[data-api-doc-section="' + key + '"]');
+        var tabs = mask.querySelector(".api-doc-tabs");
+        if (!target || !body || !tabs) return;
+        mask.querySelectorAll("[data-api-doc-tab]").forEach(function (tab) {
+          tab.classList.toggle("active", tab === el);
+        });
+        var nextTop = body.scrollTop + target.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+        body.scrollTo({ top: nextTop, behavior: "smooth" });
+      });
+    });
+  }
+
+  function openApiPreviewModal(api, title) {
+    var fromRecord = !!api;
+    var base = api || state.editApi || {};
+    var linked = apiCreateLinkedApi(base);
+    var data = apiCreatePreviewData(fromRecord ? base : linked, !fromRecord);
+    state.apiCreateDocTab = "info";
+    var mask = openModal({
+      title: title || "接口预览",
+      size: "modal--api-preview",
+      bodyClass: "api-preview-modal-body",
+      body:
+        '<div class="api-preview-wrap">' +
+        apiPreviewHeroHtml(data) +
+        '<section class="api-preview-doc">' +
+        '<div class="api-preview-section-title">接口信息</div>' +
+        '<div class="api-preview-doc-panel">' +
+        '<div class="api-doc-tabs">' + apiDocTabsHtml() + "</div>" +
+        '<div class="api-info-body">' + apiDocContentHtml(linked) + "</div>" +
+        "</div></section></div>",
+      footer: '<button class="btn btn--primary" data-cancel>关闭</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    bindApiPreviewModal(mask);
+  }
+
+  function apiTestSelectedApi() {
+    var selected = apiFindApi(state.apiTestSelectedId);
+    if (!selected) {
+      selected = D.apis[0] || null;
+      if (selected) state.apiTestSelectedId = selected.id;
+    }
+    if (selected) {
+      state.apiTestOpenCats = state.apiTestOpenCats || {};
+      if (!Object.keys(state.apiTestOpenCats).length) {
+        state.apiTestOpenCats[selected.category] = true;
+      }
+    }
+    return selected;
+  }
+
+  function apiTestGroups() {
+    var groups = [];
+    D.apiCategories.forEach(function (cat) {
+      var items = D.apis.filter(function (a) {
+        return a.category === cat;
+      });
+      if (items.length) groups.push({ name: cat, items: items });
+    });
+    return groups;
+  }
+
+  function apiTestParamRows(api, doc) {
+    var rows = doc.body.map(function (r) {
+      return { name: r[0], required: r[2] === "是", sample: r[4] || "" };
+    });
+    if (String(api.name || "").indexOf("年报") >= 0 && !rows.some(function (r) { return r.name === "year"; })) {
+      rows.push({ name: "year", required: false, sample: "2024" });
+    }
+    return rows;
+  }
+
+  function apiTestParamValues(api, doc) {
+    var id = String(api.id || "");
+    state.apiTestParams[id] = state.apiTestParams[id] || {};
+    var values = state.apiTestParams[id];
+    apiTestParamRows(api, doc).forEach(function (row) {
+      if (values[row.name] == null) values[row.name] = row.sample || "";
+    });
+    return values;
+  }
+
+  function apiTestRequestParams(api, doc) {
+    var values = apiTestParamValues(api, doc);
+    var out = {};
+    apiTestParamRows(api, doc).forEach(function (row) {
+      out[row.name] = values[row.name] || "";
+    });
+    return out;
+  }
+
+  function apiTestResponseText(api) {
+    if (state.apiTestResponse && state.apiTestResponse.apiId === api.id) return state.apiTestResponse.text;
+    return JSON.stringify(
+      {
+        msg: "操作成功",
+        code: 200,
+        data: {
+          API: {
+            id: api.id,
+            name: api.name,
+            total: 0,
+            datalist: []
+          }
+        }
+      },
+      null,
+      2
+    );
+  }
+
+  function apiTestSidebarHtml(selected) {
+    var open = state.apiTestOpenCats || (state.apiTestOpenCats = {});
+    var html =
+      '<aside class="api-test-sidebar">' +
+      '<div class="api-test-side-head"><span>接口列表</span><em>(' + D.apis.length + ")</em></div>";
+    apiTestGroups().forEach(function (group) {
+      var isOpen = !!open[group.name];
+      var active = selected && selected.category === group.name;
+      html +=
+        '<button type="button" class="api-test-cat' + (active ? " active" : "") + (isOpen ? " open" : "") + '" data-api-test-cat="' + esc(group.name) + '">' +
+        '<span>' + esc(group.name) + ' <em>(' + group.items.length + ")</em></span>" +
+        '<span class="api-test-cat-caret">' + icon("chevronDown") + "</span>" +
+        "</button>";
+      if (isOpen) {
+        html += '<div class="api-test-list">';
+        group.items.forEach(function (api) {
+          html +=
+            '<button type="button" class="api-test-item' + (selected && selected.id === api.id ? " active" : "") + '" data-api-test-select="' + api.id + '">' +
+            esc(api.name) +
+            "</button>";
+        });
+        html += "</div>";
+      }
+    });
+    return html + "</aside>";
+  }
+
+  function apiTestInfoRow(label, value) {
+    return '<div class="api-test-info-row"><span>' + esc(label) + '</span><strong>' + esc(value) + "</strong></div>";
+  }
+
+  function apiTestMainHtml(api, doc) {
+    var values = apiTestParamValues(api, doc);
+    var params = apiTestParamRows(api, doc)
+      .map(function (row) {
+        return (
+          '<label class="api-test-param-row">' +
+          '<span>' + esc(row.name) + ":</span>" +
+          '<input class="input" data-api-test-param="' + esc(row.name) + '" value="' + esc(values[row.name] || "") + '">' +
+          (row.required ? '<em>*</em>' : "") +
+          "</label>"
+        );
+      })
+      .join("");
+    return (
+      '<section class="api-test-main">' +
+      '<div class="api-test-title"><i></i><span>接口测试</span></div>' +
+      '<div class="api-test-info">' +
+      apiTestInfoRow("接口名称:", api.name) +
+      apiTestInfoRow("接口ID:", api.id) +
+      apiTestInfoRow("请求方式:", doc.method) +
+      apiTestInfoRow("返回格式:", doc.format) +
+      '<div class="api-test-param-title">API参数:</div>' +
+      params +
+      '<div class="api-test-actions"><button class="btn btn--primary" data-api-test-call>' + icon("play") + "调用接口</button></div>" +
+      "</div></section>"
+    );
+  }
+
+  function apiTestRequestHtml(api, doc) {
+    var params = JSON.stringify(apiTestRequestParams(api, doc));
+    return (
+      '<section class="api-test-panel">' +
+      '<div class="api-test-panel-head">请求</div>' +
+      '<div class="api-test-request-body">' +
+      '<div><span>请求方式：</span><strong>' + esc(doc.method) + "</strong></div>" +
+      '<div><span>请求URL：</span><strong title="' + esc(doc.endpoint) + '">' + esc(doc.endpoint) + "</strong></div>" +
+      '<div><span>请求参数：</span><code>' + esc(params) + "</code></div>" +
+      "</div></section>"
+    );
+  }
+
+  function apiTestResponseHtml(api) {
+    return (
+      '<section class="api-test-panel api-test-panel--response">' +
+      '<div class="api-test-panel-head"><span>返回内容</span><button type="button" class="api-doc-copy-btn" data-api-test-copy title="复制返回内容">' + icon("copy") + "复制</button></div>" +
+      '<pre class="api-test-code"><code>' + esc(apiTestResponseText(api)) + "</code></pre>" +
+      "</section>"
+    );
+  }
+
+  ROUTES["api/test"] = {
     render: function () {
-      var a = state.editApi;
+      var api = apiTestSelectedApi();
+      if (!api) return pageHead("接口测试") + '<div class="card"><div class="table-empty">暂无可测试接口</div></div>';
+      var doc = apiDocModel(api);
       return (
-        pageHead(a ? "编辑接口" : "添加接口", a ? "修改接口「" + a.name + "」的配置" : "创建一个新的开放接口") +
-        '<div class="card"><div class="card-body"><div class="form-grid">' +
-        '<div class="form-item"><label><span class="req">*</span>接口名称</label><input class="input" value="' + (a ? esc(a.name) : "") + '" placeholder="请输入接口名称"></div>' +
-        '<div class="form-item"><label>接口ID</label><input class="input" value="' + (a ? a.id : "自动生成") + '" ' + (a ? "disabled" : "") + "></div>" +
-        '<div class="form-item"><label><span class="req">*</span>接口分类</label><select class="select">' +
-        selectOptions(D.apiCategories, a ? a.category : null) +
-        "</select></div>" +
-        '<div class="form-item"><label>计费方式</label><select class="select">' +
-        selectOptions(["按次计费", "包年套餐", "价格面议"], null) +
-        "</select></div>" +
-        '<div class="form-item"><label><span class="req">*</span>单价（元/次）</label><input class="input" value="' + (a ? a.price : "") + '" placeholder="请输入单价"></div>' +
-        '<div class="form-item"><label>状态</label><div class="radio-group"><label class="radio"><input type="radio" name="api-status" ' + (!a || a.status === "上线" ? "checked" : "") + ">上线</label><label class=\"radio\"><input type=\"radio\" name=\"api-status\"" + (a && a.status === "下线" ? " checked" : "") + ">下线</label></div></div>" +
-        '<div class="form-divider">接口定义</div>' +
-        '<div class="form-item"><label>请求方式</label><select class="select">' + selectOptions(["POST", "GET", "PUT"], null) + "</select></div>" +
-        '<div class="form-item"><label>接口地址</label><input class="input" placeholder="https://api.qyxqk.com/open/xxx"></div>' +
-        '<div class="form-item--full"><label>接口描述</label><textarea class="textarea" placeholder="请输入接口描述与适用场景">' + (a ? "返回企业基本信息，包含工商注册、股东、主要人员等字段。" : "") + "</textarea></div>" +
-        '<div class="form-item--full"><label>请求参数</label><div class="table-wrap"><table class="price-table"><thead><tr><th style=\"width:90px\">参数名</th><th style=\"width:110px\">类型</th><th style=\"width:80px\">必填</th><th>说明</th></tr></thead><tbody>' +
-        '<tr><td><input class="input" value="keyword"></td><td><select class="select"><option>string</option><option>number</option></select></td><td><select class="select"><option>是</option><option>否</option></select></td><td><input class="input" value="企业名称/统一社会信用代码"></td></tr>' +
-        '<tr><td><input class="input" value="pageNum"></td><td><select class="select"><option>number</option></select></td><td><select class="select"><option>否</option></select></td><td><input class="input" value="页码，默认1"></td></tr>' +
-        '<tr><td><input class="input" value="pageSize"></td><td><select class="select"><option>number</option></select></td><td><select class="select"><option>否</option></select></td><td><input class="input" value="每页条数，默认20"></td></tr>' +
-        "</tbody></table></div></div>" +
-        '<div class="form-item--full"><label>返回示例</label><textarea class="textarea" style="font-family:Consolas,monospace;font-size:12.5px">{"code":200,"data":{"companyName":"北京笃威尔数字技术有限公司","creditCode":"91110108MA01XXXXX","regStatus":"存续"}}</textarea></div>' +
-        "</div></div>" +
-        '<div style="display:flex;gap:10px;justify-content:flex-end">' +
-        '<button class="btn btn--ghost" id="btn-back-list">取消</button>' +
-        '<button class="btn btn--primary" id="btn-save-api">保存</button>' +
+        pageHead("接口测试") +
+        '<div class="api-test-layout">' +
+        apiTestSidebarHtml(api) +
+        apiTestMainHtml(api, doc) +
+        '<div class="api-test-result">' +
+        apiTestRequestHtml(api, doc) +
+        apiTestResponseHtml(api) +
         "</div></div>"
       );
     },
     after: function () {
-      document.getElementById("btn-back-list").addEventListener("click", function () {
+      var api = apiTestSelectedApi();
+      if (!api) return;
+      var doc = apiDocModel(api);
+      app.querySelectorAll("[data-api-test-cat]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var cat = el.getAttribute("data-api-test-cat");
+          state.apiTestOpenCats[cat] = !state.apiTestOpenCats[cat];
+          render();
+        });
+      });
+      app.querySelectorAll("[data-api-test-select]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var next = apiFindApi(el.getAttribute("data-api-test-select"));
+          if (!next) return;
+          state.apiTestSelectedId = next.id;
+          state.apiTestOpenCats[next.category] = true;
+          state.apiTestResponse = null;
+          render();
+        });
+      });
+      var saveParams = function () {
+        var values = state.apiTestParams[String(api.id)] || (state.apiTestParams[String(api.id)] = {});
+        app.querySelectorAll("[data-api-test-param]").forEach(function (input) {
+          values[input.getAttribute("data-api-test-param")] = input.value.trim();
+        });
+      };
+      app.querySelectorAll("[data-api-test-param]").forEach(function (input) {
+        input.addEventListener("change", saveParams);
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            saveParams();
+            app.querySelector("[data-api-test-call]").click();
+          }
+        });
+      });
+      var call = app.querySelector("[data-api-test-call]");
+      if (call) {
+        call.addEventListener("click", function () {
+          saveParams();
+          state.apiTestResponse = {
+            apiId: api.id,
+            text: JSON.stringify(
+              {
+                msg: "操作成功",
+                code: 200,
+                request: apiTestRequestParams(api, doc),
+                data: {
+                  API: {
+                    id: api.id,
+                    name: api.name,
+                    total: 1,
+                    datalist: [
+                      {
+                        entid: "E" + api.id,
+                        fulltitle: api.name + "测试返回",
+                        status: "有效"
+                      }
+                    ]
+                  }
+                }
+              },
+              null,
+              2
+            )
+          };
+          render();
+          toast("接口调用完成");
+        });
+      }
+      var copy = app.querySelector("[data-api-test-copy]");
+      if (copy) {
+        copy.addEventListener("click", function () {
+          copyText(apiTestResponseText(api));
+        });
+      }
+    }
+  };
+
+  ROUTES["api/create"] = {
+    render: function () {
+      var a = state.editApi;
+      var linked = apiCreateLinkedApi(a);
+      return (
+        apiCreatePageHeadHtml(a) +
+        '<div class="api-create-page">' +
+        apiBaseFormHtml(a) +
+        apiRelationHtml(linked) +
+        apiInfoPanelHtml(linked) +
+        "</div>"
+      );
+    },
+    after: function () {
+      document.getElementById("btn-api-cancel").addEventListener("click", function () {
         currentRoute = "api/list";
+        syncRouteHash(currentRoute);
         render();
       });
-      document.getElementById("btn-save-api").addEventListener("click", function () {
-        currentRoute = "api/list";
-        toast(state.editApi ? "接口修改成功" : "接口创建成功");
-        render();
+      document.getElementById("btn-api-preview").addEventListener("click", function () {
+        openApiPreviewModal();
       });
+      document.getElementById("btn-api-draft").addEventListener("click", function () {
+        apiSaveCurrentAsDraft();
+      });
+      document.getElementById("btn-api-schedule").addEventListener("click", function () {
+        openApiScheduleModal();
+      });
+      document.getElementById("btn-api-online").addEventListener("click", function () {
+        apiPublishCurrent("上线");
+      });
+      var ref = app.querySelector("[data-api-ref]");
+      if (ref) {
+        ref.addEventListener("change", function () {
+          apiSyncCreateDraftFromDom();
+          state.apiCreateRef = ref.value;
+          state.apiCreateDocTab = "info";
+          render();
+        });
+      }
+      var categorySelect = app.querySelector("[data-api-category-select]");
+      if (categorySelect) {
+        categorySelect.addEventListener("change", function () {
+          state.apiCreateCategory = categorySelect.value;
+        });
+      }
+      app.querySelectorAll("[data-api-package]").forEach(function (el) {
+        el.addEventListener("change", function () {
+          apiSyncCreateDraftFromDom();
+          var key = el.getAttribute("data-api-package");
+          var packages = apiCreatePackageState();
+          packages[key] = el.checked;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-api-doc-tab]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          apiDocScrollTo(el.getAttribute("data-api-doc-tab"));
+        });
+      });
+      app.querySelectorAll("[data-api-download-doc]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          toast("接口文档下载任务已创建");
+        });
+      });
+      app.querySelectorAll("[data-api-copy]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          copyText(el.getAttribute("data-api-copy") || "");
+        });
+      });
+      app.querySelectorAll("[data-api-category-add]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          apiSyncCreateDraftFromDom();
+          openApiCategoryModal();
+        });
+      });
+      app.querySelectorAll("[data-api-price-add]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          apiSyncCreateDraftFromDom();
+          openApiPriceModal();
+        });
+      });
+      app.querySelectorAll("[data-api-price-remove]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          apiSyncCreateDraftFromDom();
+          var idx = parseInt(el.getAttribute("data-api-price-remove"), 10);
+          apiCreatePriceItems().splice(idx, 1);
+          render();
+        });
+      });
+      var content = app.querySelector(".content");
+      if (content) {
+        var scheduled = false;
+        var onScroll = function () {
+          if (scheduled) return;
+          scheduled = true;
+          requestAnimationFrame(function () {
+            scheduled = false;
+            apiDocSyncActiveTab();
+          });
+        };
+        content.addEventListener("scroll", onScroll, { passive: true });
+        apiDocSyncActiveTab();
+      }
     }
   };
 
   /* ---- 推送管理 ---- */
+  function pushMessageContentCell(m) {
+    return (
+      '<td class="message-content-cell">' +
+      '<div class="message-content-preview">' +
+      '<div class="message-content-title">' + esc(m.title) + "</div>" +
+      '<div class="message-content-text">' + esc(m.content) + "</div>" +
+      "</div>" +
+      '<div class="message-content-popover">' +
+      '<div class="message-popover-title">消息标题</div>' +
+      '<div class="message-popover-main">' + esc(m.title) + "</div>" +
+      '<div class="message-popover-title">消息内容</div>' +
+      '<div class="message-popover-text">' + esc(m.content) + "</div>" +
+      "</div>" +
+      "</td>"
+    );
+  }
+
+  function fitPushRows() {
+    var c = app.querySelector(".content");
+    var avail = Math.max(160, c.clientHeight - 190);
+    return Math.max(6, Math.min(30, Math.floor(avail / 52)));
+  }
+
   ROUTES["message/push"] = {
     render: function () {
       var route = "message/push";
       var rows = D.messages;
       var total = rows.length;
       var cur = state.page[route] || 1;
-      var pageSize = fitRows(170);
+      var pageSize = fitPushRows();
       var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
       var html =
         pageHead(
@@ -3730,13 +5349,12 @@ window.App = (function () {
           '<div class="search-input">' + icon("search") + '<input class="input" placeholder="请输入消息标题/内容/操作人"></div>' +
             '<button class="btn btn--primary">查询</button>'
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
-        "<th>消息分类</th><th>消息标题</th><th>消息内容</th><th>推送类型</th><th>发送方式</th><th>状态</th><th>发送数量</th><th>已读</th><th>未读</th><th>操作人</th><th>发送时间</th><th>操作</th></tr></thead><tbody>";
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap message-push-wrap"><table class="table message-push-table"><thead><tr>' +
+        "<th>消息分类</th><th>消息内容</th><th>推送类型</th><th>发送方式</th><th>状态</th><th>发送数量</th><th>已读</th><th>未读</th><th>操作人</th><th>最近修改时间</th><th>发送时间</th><th>操作</th></tr></thead><tbody>";
       slice.forEach(function (m) {
         html +=
           "<tr><td>" + esc(m.category) + "</td>" +
-          '<td class="cell-main">' + esc(m.title) + "</td>" +
-          "<td style='max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-3)'>" + esc(m.content) + "</td>" +
+          pushMessageContentCell(m) +
           "<td>" + tag(m.pushType) + "</td>" +
           "<td>" + esc(m.method) + "</td>" +
           "<td>" + tag(m.status) + "</td>" +
@@ -3744,6 +5362,7 @@ window.App = (function () {
           "<td>" + m.readCount + "</td>" +
           "<td>" + m.unreadCount + "</td>" +
           "<td>" + esc(m.operator) + "</td>" +
+          "<td>" + esc(m.updateTime) + "</td>" +
           "<td>" + esc(m.sendTime) + "</td>" +
           '<td><span class="link text-danger" data-del-msg="' + esc(m.title) + '">删除</span></td></tr>';
       });
@@ -3805,7 +5424,7 @@ window.App = (function () {
           });
         });
       }
-      bindPagination(app.querySelector("#page-push"), route, D.messages.length, fitRows(170));
+      bindPagination(app.querySelector("#page-push"), route, D.messages.length, fitPushRows());
     }
   };
 

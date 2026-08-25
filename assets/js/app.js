@@ -11,12 +11,22 @@ window.App = (function () {
     filter: {}, // route -> filter obj
     apiListMode: "list",
     editDraftId: null,
+    editMessage: null,
+    editSmsMessage: null,
     apiSort: {},
+    pushSort: {},
+    smsSort: {},
+    messageCategories: null,
+    messageCreateScope: null,
+    smsCreateTemplateName: "",
+    smsCreateVars: {},
     apiTestSelectedId: null,
     apiTestOpenCats: {},
     apiTestParams: {},
     apiTestResponse: null,
     orderSort: {},
+    accountSelected: {},
+    roleSelected: {},
     lastViewedUserId: null,
     apiTab: "overview",
     noticeRead: {}
@@ -66,6 +76,7 @@ window.App = (function () {
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>',
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>',
+    upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>',
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 1 1 5.1 2.1c-.9.8-1.2 1.2-1.2 2.4"/><path d="M12 17h.01"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
@@ -173,6 +184,15 @@ window.App = (function () {
       s += '<option value="' + esc(val) + '"' + (selected === val ? " selected" : "") + ">" + esc(label) + "</option>";
     });
     return s;
+  }
+
+  function optionItems(items) {
+    return items.map(function (it) {
+      return {
+        value: it,
+        label: it
+      };
+    });
   }
 
   function selectRequiredOptions(items, selected) {
@@ -393,6 +413,24 @@ window.App = (function () {
         activeRoute: "api/list"
       };
     }
+    if (route === "message/push/create") {
+      return {
+        group: "",
+        title: state.editMessage ? "编辑消息" : "发布消息",
+        parentTitle: "推送管理",
+        parentRoute: "message/push",
+        activeRoute: "message/push"
+      };
+    }
+    if (route === "message/sms/create") {
+      return {
+        group: "",
+        title: state.editSmsMessage ? "编辑短信" : "新建短信",
+        parentTitle: "短信管理",
+        parentRoute: "message/sms",
+        activeRoute: "message/sms"
+      };
+    }
     var out = null;
     D.nav.forEach(function (item) {
       if (item.route === route) {
@@ -418,6 +456,8 @@ window.App = (function () {
     var nav = findNav(route);
     var contentCls =
       route === "notice"
+        ? "content content--flow"
+        : route === "message/push/create" || route === "message/sms/create"
         ? "content content--flow"
         : route === "api/create"
         ? "content content--flow content--api-create"
@@ -591,9 +631,9 @@ window.App = (function () {
   }
 
   /* ---------- 通用页面骨架 ---------- */
-  function pageHead(title, desc, extra) {
+  function pageHead(title, desc, extra, meta) {
     return (
-      '<div class="page-head"><div><div class="page-title">' + esc(title) + "</div>" +
+      '<div class="page-head"><div><div class="page-title">' + esc(title) + (meta ? '<small class="page-title-meta">' + esc(meta) + "</small>" : "") + "</div>" +
       "</div><div>" + (extra || "") + "</div></div>"
     );
   }
@@ -961,6 +1001,87 @@ window.App = (function () {
     return { rows: rows, total: rows.length };
   }
 
+  var MAIN_ORDER_FILTER_OPTIONS = {
+    type: optionItems(["余额充值", "接口套餐", "包年套餐"]),
+    payMethod: optionItems(["微信支付", "微信转账", "对公转账", "支付宝"]),
+    status: optionItems(["已支付", "待支付", "交易关闭", "退款中", "已退款"]),
+    openType: optionItems(["付费", "试用"]),
+    invoice: optionItems(["未申请", "申请中", "已开票"])
+  };
+
+  function orderMainListData() {
+    var route = "order/list";
+    var f = state.filter[route] || (state.filter[route] = {});
+    var rows = D.orders.slice();
+    ["type", "payMethod", "status", "openType", "invoice"].forEach(function (key) {
+      var selected = f[key];
+      if (!selected) return;
+      rows = rows.filter(function (o) {
+        return orderFilterValue(o, key) === selected;
+      });
+    });
+    if (f.timeStart || f.timeEnd) {
+      rows = rows.filter(function (o) {
+        return pushDateInRange(o.time, f.timeStart, f.timeEnd);
+      });
+    }
+    var sort = state.orderSort[route] || {};
+    if (sort.key && sort.dir) {
+      var dir = sort.dir === 1 ? 1 : -1;
+      rows.sort(function (a, b) {
+        var av = orderSortValue(a, sort.key);
+        var bv = orderSortValue(b, sort.key);
+        if (typeof av === "number" && typeof bv === "number") {
+          if (av === bv) return 0;
+          return av < bv ? -dir : dir;
+        }
+        var cmp = String(av).localeCompare(String(bv), "zh-CN");
+        return cmp * dir;
+      });
+    }
+    return { rows: rows, total: rows.length, f: f };
+  }
+
+  function orderMainTheadHtml(route) {
+    return (
+      "<th>订单编号</th><th>用户ID</th><th>账号/手机号</th><th>经办人</th>" +
+      orderThHtml(route, "type", "订单类型", MAIN_ORDER_FILTER_OPTIONS.type, { sort: false }) +
+      orderThHtml(route, "amount", "订单金额(元)", [], { filter: false }) +
+      orderThHtml(route, "paidAmount", "实付金额(元)", [], { filter: false }) +
+      orderThHtml(route, "time", "订单时间", [], { filter: false }) +
+      orderThHtml(route, "payMethod", "支付方式", MAIN_ORDER_FILTER_OPTIONS.payMethod, { sort: false }) +
+      orderThHtml(route, "status", "支付状态", MAIN_ORDER_FILTER_OPTIONS.status, { sort: false }) +
+      orderThHtml(route, "openType", "开通类型", MAIN_ORDER_FILTER_OPTIONS.openType, { sort: false }) +
+      orderThHtml(route, "invoice", "发票状态", MAIN_ORDER_FILTER_OPTIONS.invoice, { sort: false }) +
+      "<th>操作</th>"
+    );
+  }
+
+  function orderMainSummaryHtml(rows) {
+    var orderAmount = rows.reduce(function (sum, o) {
+      return sum + (parseFloat(o.amount) || 0);
+    }, 0);
+    var paidAmount = rows.reduce(function (sum, o) {
+      return sum + (parseFloat(o.paidAmount) || 0);
+    }, 0);
+    return (
+      '<div class="order-summary-strip invoke-stats">' +
+      [
+        { label: "订单金额", value: money(orderAmount), unit: "元" },
+        { label: "实付金额", value: money(paidAmount), unit: "元" }
+      ]
+        .map(function (item) {
+          return (
+            '<div class="invoke-stat" title="' + esc(item.label + "：" + item.value + item.unit) + '">' +
+            '<span class="invoke-stat-label">' + esc(item.label) + "</span>" +
+            '<span class="invoke-stat-box"><b>' + esc(invokeCompactStatValue(item.value)) + "</b><em>" + esc(item.unit) + "</em></span></div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
   function pickUserOrder(u, preferRecharge) {
     var orders = userOrders(u);
     if (!orders.length) return null;
@@ -1072,7 +1193,7 @@ window.App = (function () {
   }
 
   function closeThfMenus(except) {
-    app.querySelectorAll(".thf-menu.show").forEach(function (m) {
+    document.querySelectorAll(".thf-menu.show").forEach(function (m) {
       if (m === except) return;
       m.classList.remove("show");
       resetThfMenu(m);
@@ -1296,8 +1417,8 @@ window.App = (function () {
           '<div class="search-input search-input--wide">' +
             icon("search") +
             '<input class="input" placeholder="请输入用户ID/账号/回访详情" data-f="keyword" value="' + esc(f.keyword || "") + '"></div>',
-          '<div class="filter-item"><label>注册时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>',
-          '<div class="filter-item"><label>开通时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>'
+          '<div class="filter-item"><label>开通时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>',
+          '<div class="filter-item"><label>注册时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>'
         ],
         '<button class="btn btn--ghost" id="btn-mark">客户标记</button>' +
         '<button class="btn btn--ghost" id="btn-export">' + icon("download") + "导出</button>"
@@ -1424,6 +1545,51 @@ window.App = (function () {
         f[key] = el.getAttribute("data-order-thf-opt");
         state.page[orderRoute] = 1;
         renderKeepUserTableScroll();
+      });
+    });
+  }
+
+  function bindMainOrderHeader(route) {
+    var f = state.filter[route] || (state.filter[route] = {});
+    app.querySelectorAll("[data-order-sort]").forEach(function (el) {
+      el.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var key = el.getAttribute("data-order-sort");
+        var sort = state.orderSort[route] || {};
+        var dir = sort.key === key ? ((sort.dir || 0) % 3) + 1 : 1;
+        if (dir === 3) dir = 0;
+        state.orderSort[route] = dir === 0 ? { key: null, dir: 0 } : { key: key, dir: dir };
+        state.page[route] = 1;
+        render();
+      });
+    });
+    app.querySelectorAll("[data-order-thf]").forEach(function (el) {
+      el.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (e.target && e.target.closest && e.target.closest(".thf-menu")) return;
+        var key = el.getAttribute("data-order-thf");
+        var menu = app.querySelector('[data-order-thf-menu="' + key + '"]');
+        if (!menu) return;
+        var open = menu.classList.contains("show");
+        closeThfMenus(menu);
+        if (open) {
+          menu.classList.remove("show");
+          resetThfMenu(menu);
+        } else {
+          positionThfMenu(el, menu);
+        }
+      });
+    });
+    app.querySelectorAll("[data-order-thf-opt]").forEach(function (el) {
+      el.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var menu = el.closest(".thf-menu");
+        var key = menu ? menu.getAttribute("data-order-thf-menu") : "";
+        if (!key) return;
+        f[key] = el.getAttribute("data-order-thf-opt") || "";
+        state.page[route] = 1;
+        render();
       });
     });
   }
@@ -2955,7 +3121,7 @@ window.App = (function () {
           '<div class="search-input">' + icon("search") + '<input class="input" placeholder="请输入姓名/账号/公司/行业/回访详情"></div>' +
             '<button class="btn btn--primary">查询</button>'
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table table--standard-head"><thead><tr>' +
         "<th>用户信息</th><th>公司名称</th><th>所属行业</th><th>应用场景</th><th>申请时间</th><th>回访详情</th><th>操作</th></tr></thead><tbody>";
       slice.forEach(function (a) {
         html +=
@@ -3005,7 +3171,7 @@ window.App = (function () {
             '<button class="btn btn--primary">查询</button>' +
             '<button class="btn btn--ghost">' + icon("download") + "导出</button>"
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table table--standard-head"><thead><tr>' +
         "<th>用户信息</th><th>开通类型</th><th>剩余金额</th><th>开通时间</th><th>回访详情</th><th>操作</th></tr></thead><tbody>";
       slice.forEach(function (l) {
         html +=
@@ -3232,10 +3398,8 @@ window.App = (function () {
     return String(row[key] == null ? "" : row[key]);
   }
 
-  function invokeFiltered() {
-    var tab = state.invokeTab || "balance";
-    var f = state.invokeFilter || (state.invokeFilter = {});
-    var rows = invokeRows(tab);
+  function invokeApplyFilters(rows, f) {
+    f = f || {};
     var apiFilter = invokeApiFilterMeta(f.api);
     if (f.source) {
       rows = rows.filter(function (v) {
@@ -3267,6 +3431,14 @@ window.App = (function () {
         return true;
       });
     }
+    return rows;
+  }
+
+  function invokeFiltered() {
+    var tab = state.invokeTab || "balance";
+    var f = state.invokeFilter || (state.invokeFilter = {});
+    var rows = invokeApplyFilters(invokeRows(tab), f);
+    var summaryRows = rows.slice();
     rows = rows.slice();
     var sort = invokeSortState(tab);
     if (sort.key && sort.dir) {
@@ -3288,17 +3460,19 @@ window.App = (function () {
     return {
       tab: tab,
       rows: rows,
+      summaryRows: summaryRows,
       total: rows.length
     };
   }
 
   function invokeSummaryItems(data, f) {
     var tab = data.tab;
+    var summaryRows = data.summaryRows || data.rows || [];
     if (tab === "balance") {
       var sm = D.invokeSummary.balance;
       var filtered = invokeHasFilter(f);
       var consumed = filtered
-        ? data.rows.reduce(function (sum, v) {
+        ? summaryRows.reduce(function (sum, v) {
           return sum + (parseFloat(v.deductAmount) || 0);
         }, 0)
         : parseFloat(sm.consumed);
@@ -3310,7 +3484,7 @@ window.App = (function () {
       ];
     }
     var base = INVOKE_COUNT_SUMMARY[tab] || { total: 0, consumed: 0 };
-    var filteredCount = data.rows.reduce(function (sum, v) {
+    var filteredCount = summaryRows.reduce(function (sum, v) {
       return sum + v.deductCount;
     }, 0);
     var consumedCount = invokeHasFilter(f) ? filteredCount : base.consumed;
@@ -3481,7 +3655,10 @@ window.App = (function () {
       var html =
         pageHead("调用列表") +
         '<div class="card invoke-panel">' +
-        '<div class="invoke-tabs">' + tabsHtml + "</div>" +
+        '<div class="invoke-tabs">' +
+        '<div class="invoke-tab-list">' + tabsHtml + "</div>" +
+        '<div class="invoke-tab-summary">' + invokeSummaryHtml(data, f) + "</div>" +
+        "</div>" +
         '<div class="invoke-filter-row">' +
         '<div class="invoke-left-controls">' +
         '<div class="search-input search-input--wide">' + icon("search") + '<input class="input" data-invoke-keyword placeholder="请输入用户ID/手机号" value="' + esc(f.keyword || "") + '"></div>' +
@@ -3490,7 +3667,6 @@ window.App = (function () {
         '<input class="input" data-invoke-filter="end" placeholder="结束日期" value="' + esc(f.end || "") + '"></span></div>' +
         "</div>" +
         '<div class="invoke-right-controls">' +
-        invokeSummaryHtml(data, f) +
         '<button class="btn btn--primary" id="btn-invoke-export">' + icon("download") + "导出</button>" +
         "</div></div>" +
         "</div>" +
@@ -3856,8 +4032,8 @@ window.App = (function () {
         filterBar(
           [
             '<div class="search-input search-input--wide">' + icon("search") + '<input class="input" data-api-f="keyword" placeholder="请输入接口ID/接口名称" value="' + esc(f.keyword || "") + '"></div>',
-            isDraft ? "" : '<div class="filter-item"><label>状态</label><select class="select" data-api-f="status">' + selectOptions(["上线", "定时", "下线"], f.status || "") + "</select></div>",
             '<div class="filter-item"><label>接口分类</label><select class="select" data-api-f="category">' + selectOptions(D.apiCategories, f.category || "") + "</select></div>",
+            isDraft ? "" : '<div class="filter-item"><label>状态</label><select class="select" data-api-f="status">' + selectOptions(["上线", "定时", "下线"], f.status || "") + "</select></div>",
             '<div class="filter-item"><label>最近修改时间</label><span class="date-range"><input class="input" data-api-f="updateStart" placeholder="开始日期" value="' + esc(f.updateStart || "") + '"><span class="dash">-</span><input class="input" data-api-f="updateEnd" placeholder="结束日期" value="' + esc(f.updateEnd || "") + '"></span></div>',
             '<div class="filter-item"><label>添加时间</label><span class="date-range"><input class="input" data-api-f="addStart" placeholder="开始日期" value="' + esc(f.addStart || "") + '"><span class="dash">-</span><input class="input" data-api-f="addEnd" placeholder="结束日期" value="' + esc(f.addEnd || "") + '"></span></div>'
           ],
@@ -5319,65 +5495,2150 @@ window.App = (function () {
     );
   }
 
+  function pushTypeTag(type, tip) {
+    var map = {
+      即时推送: "tag--primary",
+      定时推送: "tag--warning"
+    };
+    var tagHtml = '<span class="tag ' + (map[type] || "tag--info") + '">' + esc(type) + "</span>";
+    if (type !== "定时推送") return tagHtml;
+    return (
+      '<span class="push-type-cell api-scheduled-status">' +
+      tagHtml +
+      '<span class="api-schedule-help" data-tip="定时设定时间：' + esc(tip || "-") + '" title="查看定时时间">' + icon("help") + "</span>" +
+      "</span>"
+    );
+  }
+
+  function pushTypePlainTag(type) {
+    var map = {
+      即时推送: "tag--primary",
+      定时推送: "tag--warning"
+    };
+    return '<span class="tag ' + (map[type] || "tag--info") + '">' + esc(type || "-") + "</span>";
+  }
+
+  function pushFindMessageById(id) {
+    return (
+      D.messages.find(function (m) {
+        return String(m.id) === String(id);
+      }) || null
+    );
+  }
+
+  function pushFindUserById(id) {
+    return (
+      D.users.find(function (u) {
+        return String(u.id) === String(id);
+      }) || null
+    );
+  }
+
+  function pushUsersByIds(ids) {
+    return (Array.isArray(ids) ? ids : [])
+      .map(function (id) {
+        return pushFindUserById(id);
+      })
+      .filter(Boolean);
+  }
+
+  function pushCountText(v) {
+    if (v === "/" || v === "-" || v == null || v === "") return "-";
+    return String(v);
+  }
+
+  function pushShuffleIds(ids) {
+    var pool = ids.slice();
+    for (var i = pool.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    return pool;
+  }
+
+  function pushBuildMessageDeliveryState(targetUserIds, status, method) {
+    var ids = Array.isArray(targetUserIds) ? targetUserIds.slice() : [];
+    var targetCount = ids.length;
+    if (status !== "已发送") {
+      return {
+        sendCount: 0,
+        readCount: "-",
+        unreadCount: "-",
+        readUserIds: [],
+        unreadUserIds: []
+      };
+    }
+    if (String(method || "") === "邮箱") {
+      return {
+        sendCount: targetCount,
+        readCount: "-",
+        unreadCount: "-",
+        readUserIds: [],
+        unreadUserIds: []
+      };
+    }
+    ids = pushShuffleIds(ids);
+    var readCount = targetCount ? Math.floor(Math.random() * (targetCount + 1)) : 0;
+    var readUserIds = ids.slice(0, readCount);
+    var unreadUserIds = ids.slice(readCount);
+    return {
+      sendCount: targetCount,
+      readCount: readUserIds.length,
+      unreadCount: unreadUserIds.length,
+      readUserIds: readUserIds,
+      unreadUserIds: unreadUserIds
+    };
+  }
+
+  function pushResolveMessageRecipients(m) {
+    var method = String(m.method || "");
+    var trackable = m.status === "已发送" && method !== "邮箱";
+    var readUserIds = Array.isArray(m.readUserIds) ? m.readUserIds.slice() : [];
+    var unreadUserIds = Array.isArray(m.unreadUserIds) ? m.unreadUserIds.slice() : [];
+    if (!readUserIds.length && !unreadUserIds.length && trackable) {
+      var delivery = pushBuildMessageDeliveryState(m.targetUserIds, m.status, m.method);
+      readUserIds = delivery.readUserIds;
+      unreadUserIds = delivery.unreadUserIds;
+    }
+    return {
+      trackable: trackable,
+      readUserIds: readUserIds,
+      unreadUserIds: unreadUserIds
+    };
+  }
+
+  function pushReceiptStatusTag(status) {
+    return tag(status);
+  }
+
+  function pushMessageReceiptRows(readUsers, unreadUsers) {
+    var rows = [];
+    readUsers.forEach(function (u) {
+      rows.push({ user: u, receiptStatus: "已读" });
+    });
+    unreadUsers.forEach(function (u) {
+      rows.push({ user: u, receiptStatus: "未读" });
+    });
+    return rows;
+  }
+
+  function pushMessageReceiptFilteredRows(rows, view) {
+    return rows.filter(function (row) {
+      if (view.userType && row.user.type !== view.userType) return false;
+      if (view.receiptStatus && row.receiptStatus !== view.receiptStatus) return false;
+      return true;
+    });
+  }
+
+  function pushMessageDetailPagerHtml(page, total, pageSize) {
+    var pages = Math.max(1, Math.ceil(total / pageSize));
+    var html =
+      '<div class="pagination message-detail-pagination">' +
+      '<span class="total">共 ' + total + " 条</span>" +
+      '<button class="page-btn" data-message-detail-page="' + (page - 1) + '"' + (page <= 1 ? " disabled" : "") + ">上一页</button>";
+    var start = Math.max(1, page - 2);
+    var end = Math.min(pages, start + 4);
+    start = Math.max(1, end - 4);
+    for (var i = start; i <= end; i++) {
+      html += '<button class="page-btn' + (i === page ? " current" : "") + '" data-message-detail-page="' + i + '">' + i + "</button>";
+    }
+    html +=
+      '<button class="page-btn" data-message-detail-page="' + (page + 1) + '"' + (page >= pages ? " disabled" : "") + ">下一页</button>" +
+      '<span class="jump">跳至 <input class="input" type="number" min="1" max="' + pages + '" value="' + page + '" data-message-detail-jump> 页</span>' +
+      '<span>每页 ' + pageSize + " 条</span>" +
+      "</div>";
+    return html;
+  }
+
+  function pushMessageDetailFilterTh(key, name, options, selected) {
+    var opts = options
+      .map(function (o) {
+        return '<div class="thf-opt' + (selected === o ? " active" : "") + '" data-message-detail-thf-opt="' + esc(o) + '">' + esc(o) + "</div>";
+      })
+      .join("");
+    return (
+      "<th>" +
+      '<div class="invoke-th-head message-detail-th-filter">' +
+      '<div class="thf order-th-filter' + (selected ? " active" : "") + '" data-message-detail-thf="' + esc(key) + '" title="筛选">' +
+      '<span class="thf-name order-th-name">' + esc(name) + "</span>" +
+      '<span class="thf-icon">' + icon("filter") + "</span>" +
+      '<div class="thf-menu order-thf-menu message-detail-thf-menu" data-message-detail-thf-menu="' + esc(key) + '">' +
+      '<div class="thf-opt' + (!selected ? " active" : "") + '" data-message-detail-thf-opt="">全部</div>' +
+      opts +
+      "</div></div></div></th>"
+    );
+  }
+
+  function pushReceiptTableRows(rows, emptyText) {
+    if (!rows.length) {
+      return '<tr><td colspan="6"><div class="table-empty">' + esc(emptyText || "暂无数据") + "</div></td></tr>";
+    }
+    return rows
+      .map(function (row) {
+        var u = row.user;
+        return (
+          "<tr>" +
+          "<td>" + esc(u.id) + "</td>" +
+          "<td>" + esc(u.account) + "</td>" +
+          "<td>" + esc(u.name || "-") + "</td>" +
+          "<td>" + pushScopeUserTypeTag(u.type) + "</td>" +
+          "<td>" + esc(u.customer || u.name || "-") + "</td>" +
+          "<td>" + pushReceiptStatusTag(row.receiptStatus) + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+  }
+
+  function pushMessageReceiptCard(rows, view, trackable) {
+    var pageSize = 10;
+    var filteredRows = pushMessageReceiptFilteredRows(rows, view);
+    var pages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+    view.page = Math.min(Math.max(1, view.page || 1), pages);
+    var slice = filteredRows.slice((view.page - 1) * pageSize, view.page * pageSize);
+    var hasFilter = !!(view.userType || view.receiptStatus);
+    var countText = trackable
+      ? hasFilter
+        ? filteredRows.length + " / " + rows.length + " 人"
+        : rows.length + " 人"
+      : "暂无明细";
+    var emptyText = trackable ? "暂无符合条件的用户" : "当前发送方式暂无查收明细";
+    return (
+      '<section class="user-detail-card message-detail-receipt-card">' +
+      '<div class="user-detail-card-head">' +
+      '<div class="user-detail-title">用户查收明细</div>' +
+      '<div class="user-detail-actions"><span class="message-detail-count">' + esc(countText) + "</span></div>" +
+      "</div>" +
+      '<div class="message-detail-table-wrap message-detail-receipt-wrap">' +
+      '<table class="table table--standard-head message-detail-table"><thead><tr>' +
+      "<th>用户ID</th><th>账号/手机号</th><th>姓名</th>" +
+      pushMessageDetailFilterTh("userType", "用户类型", ["普通用户", "试用用户", "付费用户", "内部用户"], view.userType || "") +
+      "<th>客户名称</th>" +
+      pushMessageDetailFilterTh("receiptStatus", "查收状态", ["已读", "未读"], view.receiptStatus || "") +
+      "</tr></thead><tbody>" +
+      pushReceiptTableRows(slice, emptyText) +
+      "</tbody></table></div>" +
+      pushMessageDetailPagerHtml(view.page, filteredRows.length, pageSize) +
+      "</section>"
+    );
+  }
+
+  function pushMessageDetailHtml(m, view) {
+    view = view || {};
+    var recipientState = pushResolveMessageRecipients(m);
+    var readUsers = pushUsersByIds(recipientState.readUserIds);
+    var unreadUsers = pushUsersByIds(recipientState.unreadUserIds);
+    var trackable = recipientState.trackable;
+    var summaryItems = [
+      { k: "消息分类", v: esc(m.category || "-") },
+      { k: "推送类型", v: pushTypePlainTag(m.pushType) },
+      { k: "发送方式", v: esc(m.method || "-") },
+      { k: "消息状态", v: tag(m.status) },
+      { k: "操作人", v: esc(m.operator || "-") },
+      { k: "发送数量", v: esc(pushCountText(m.sendCount)) },
+      { k: "已读", v: esc(pushCountText(m.readCount)) },
+      { k: "未读", v: esc(pushCountText(m.unreadCount)) },
+      { k: "最近修改时间", v: esc(m.updateTime || "-") },
+      { k: "发送时间", v: esc(m.sendTime || "-") }
+    ];
+    if (m.pushType === "定时推送") {
+      summaryItems.splice(2, 0, { k: "定时设定时间", v: esc(m.scheduleAt || m.sendTime || "-") });
+    }
+    var summaryHtml = summaryItems
+      .map(function (item) {
+        return '<div class="desc-item"><div class="k">' + esc(item.k) + '</div><div class="v">' + item.v + "</div></div>";
+      })
+      .join("");
+    var bodyHtml =
+      '<div class="message-detail-layout">' +
+      '<section class="user-detail-card">' +
+      '<div class="user-detail-card-head"><div class="user-detail-title">消息基本信息</div></div>' +
+      '<div class="desc-grid message-detail-desc-grid">' + summaryHtml + "</div>" +
+      "</section>" +
+      '<section class="user-detail-card">' +
+      '<div class="user-detail-card-head"><div class="user-detail-title">消息内容</div></div>' +
+      '<div class="message-detail-content">' +
+      '<div class="message-preview">' +
+      '<div class="message-preview-title">' + esc(m.title || "-") + "</div>" +
+      '<div class="message-preview-content message-preview-rich">' + (m.contentHtml || esc(m.content || "-")) + "</div>" +
+      "</div>" +
+      "</div>" +
+      "</section>" +
+      pushMessageReceiptCard(pushMessageReceiptRows(readUsers, unreadUsers), view, trackable) +
+      "</div>";
+    return bodyHtml;
+  }
+
+  function openMessageDetail(m) {
+    if (!m) return;
+    var view = {
+      userType: "",
+      receiptStatus: "",
+      page: 1
+    };
+    var mask = openModal({
+      title: "消息详情 · " + m.title,
+      size: "modal--message-detail",
+      bodyClass: "message-detail-body",
+      body: ""
+    });
+    var renderDetail = function () {
+      var body = mask.querySelector(".modal-body");
+      if (!body) return;
+      body.innerHTML = pushMessageDetailHtml(m, view);
+      body.querySelectorAll("[data-message-detail-thf]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (e.target && e.target.closest && e.target.closest(".thf-menu")) return;
+          var key = el.getAttribute("data-message-detail-thf");
+          var menu = body.querySelector('[data-message-detail-thf-menu="' + key + '"]');
+          if (!menu) return;
+          var open = menu.classList.contains("show");
+          closeThfMenus(menu);
+          if (open) {
+            menu.classList.remove("show");
+            resetThfMenu(menu);
+          } else {
+            positionThfMenu(el, menu);
+          }
+        });
+      });
+      body.querySelectorAll("[data-message-detail-thf-opt]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var menu = el.closest(".thf-menu");
+          var key = menu ? menu.getAttribute("data-message-detail-thf-menu") : "";
+          view[key] = el.getAttribute("data-message-detail-thf-opt") || "";
+          view.page = 1;
+          renderDetail();
+        });
+      });
+      body.querySelectorAll("[data-message-detail-page]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          if (el.disabled) return;
+          view.page = parseInt(el.getAttribute("data-message-detail-page"), 10) || 1;
+          renderDetail();
+        });
+      });
+      body.querySelectorAll("[data-message-detail-jump]").forEach(function (el) {
+        el.addEventListener("change", function () {
+          view.page = parseInt(el.value, 10) || 1;
+          renderDetail();
+        });
+      });
+    };
+    renderDetail();
+  }
+
+  function pushEditScheduleText() {
+    var m = state.editMessage;
+    if (!m || m.pushType !== "定时推送") return "";
+    return m.scheduleAt || m.sendTime || "";
+  }
+
+  function pushEditScheduleInputValue() {
+    return apiToDateTimeLocalValue(pushEditScheduleText() || apiNowText());
+  }
+
+  function pushInitCreateScopeFromMessage(message) {
+    if (!message) {
+      state.messageCreateScope = null;
+      return;
+    }
+    var selected = {};
+    var ids = Array.isArray(message.targetUserIds) ? message.targetUserIds.slice() : [];
+    if (!ids.length) {
+      pushScopeUsers().forEach(function (u) {
+        ids.push(u.id);
+      });
+    }
+    ids.forEach(function (id) {
+      selected[String(id)] = true;
+    });
+    state.messageCreateScope = {
+      type: "",
+      types: [],
+      keyword: "",
+      selected: selected,
+      view: "select"
+    };
+  }
+
+  function pushMethodSelectedValues(value) {
+    if (Array.isArray(value)) return value.filter(Boolean);
+    if (!value) return [];
+    return String(value)
+      .split(/[，,]/)
+      .map(function (s) {
+        return s.trim();
+      })
+      .filter(Boolean);
+  }
+
+  function pushMethodMatches(rowMethod, selected) {
+    if (!selected.length) return true;
+    var values = String(rowMethod || "")
+      .split(/[，,]/)
+      .map(function (s) {
+        return s.trim();
+      })
+      .filter(Boolean);
+    if (!values.length) values = [String(rowMethod || "").trim()];
+    return values.some(function (v) {
+      return selected.indexOf(v) >= 0;
+    });
+  }
+
+  function pushScopeUserTypeTag(type) {
+    var map = {
+      普通用户: "tag--info",
+      试用用户: "tag--warning",
+      付费用户: "tag--primary",
+      内部用户: "tag--success"
+    };
+    return '<span class="tag ' + (map[type] || "tag--info") + '">' + esc(type) + "</span>";
+  }
+
   function fitPushRows() {
     var c = app.querySelector(".content");
     var avail = Math.max(160, c.clientHeight - 190);
     return Math.max(6, Math.min(30, Math.floor(avail / 52)));
   }
 
+  function pushMessageCategories() {
+    if (!state.messageCategories) {
+      var seen = {};
+      state.messageCategories = ["系统通知", "接口变更", "版本更新"];
+      D.messages.forEach(function (m) {
+        var name = String(m.category || "").trim();
+        if (name && !seen[name] && state.messageCategories.indexOf(name) < 0) {
+          state.messageCategories.push(name);
+        }
+        seen[name] = true;
+      });
+    }
+    return state.messageCategories;
+  }
+
+  function pushSortState() {
+    return state.pushSort || (state.pushSort = {});
+  }
+
+  function pushNumberValue(v) {
+    if (v === "/" || v == null || v === "") return -1;
+    var n = parseFloat(String(v).replace(/,/g, ""));
+    return isNaN(n) ? -1 : n;
+  }
+
+  function pushSortValue(m, key) {
+    if (key === "sendCount") return pushNumberValue(m.sendCount);
+    if (key === "readCount") return pushNumberValue(m.readCount);
+    if (key === "unreadCount") return pushNumberValue(m.unreadCount);
+    if (key === "updateTime") return m.updateTime || "";
+    if (key === "sendTime") return m.sendTime || "";
+    return "";
+  }
+
+  function pushDateInRange(value, start, end) {
+    var d = String(value || "").slice(0, 10);
+    var s = normalizeDateValue(start);
+    var e = normalizeDateValue(end);
+    if (s && d < s) return false;
+    if (e && d > e) return false;
+    return true;
+  }
+
+  function pushListData() {
+    var route = "message/push";
+    var f = state.filter[route] || (state.filter[route] = {});
+    var rows = D.messages.slice();
+    if (f.keyword) {
+      var kw = f.keyword.toLowerCase();
+      rows = rows.filter(function (m) {
+        return (
+          String(m.title || "").toLowerCase().indexOf(kw) >= 0 ||
+          String(m.content || "").toLowerCase().indexOf(kw) >= 0 ||
+          String(m.operator || "").toLowerCase().indexOf(kw) >= 0
+        );
+      });
+    }
+    if (f.category) {
+      rows = rows.filter(function (m) {
+        return m.category === f.category;
+      });
+    }
+    var methodSelected = pushMethodSelectedValues(f.method);
+    if (methodSelected.length) {
+      rows = rows.filter(function (m) {
+        return pushMethodMatches(m.method, methodSelected);
+      });
+    }
+    if (f.pushType) {
+      rows = rows.filter(function (m) {
+        return m.pushType === f.pushType;
+      });
+    }
+    if (f.status) {
+      rows = rows.filter(function (m) {
+        return m.status === f.status;
+      });
+    }
+    if (f.updateStart || f.updateEnd) {
+      rows = rows.filter(function (m) {
+        return pushDateInRange(m.updateTime, f.updateStart, f.updateEnd);
+      });
+    }
+    if (f.sendStart || f.sendEnd) {
+      rows = rows.filter(function (m) {
+        return pushDateInRange(m.sendTime, f.sendStart, f.sendEnd);
+      });
+    }
+    var sort = pushSortState();
+    if (sort.key && sort.dir) {
+      var dir = sort.dir === 1 ? 1 : -1;
+      rows.sort(function (a, b) {
+        var av = pushSortValue(a, sort.key);
+        var bv = pushSortValue(b, sort.key);
+        if (typeof av === "number" && typeof bv === "number") {
+          if (av === bv) return 0;
+          return av < bv ? -dir : dir;
+        }
+        return String(av).localeCompare(String(bv), "zh-CN") * dir;
+      });
+    }
+    return { rows: rows, total: rows.length, f: f };
+  }
+
+  function pushSortTh(key, name) {
+    return (
+      "<th>" +
+      '<span class="order-th-sort" data-push-sort="' + key + '" title="点击排序">' +
+      '<span class="order-th-name">' + esc(name) + "</span>" +
+      sortIndFrom(pushSortState(), key) +
+      "</span></th>"
+    );
+  }
+
+  function pushFilterTh(key, name, options, selected, cfg) {
+    cfg = cfg || {};
+    var selectedValues = cfg.multiple ? pushMethodSelectedValues(selected) : [];
+    var active = cfg.multiple ? selectedValues.length > 0 : !!selected;
+    var opts = options
+      .map(function (o) {
+        var isActive = cfg.multiple ? selectedValues.indexOf(o) >= 0 : selected === o;
+        if (cfg.multiple) {
+          return (
+            '<div class="thf-opt thf-opt--check' + (isActive ? " active" : "") + '" data-push-thf-opt="' + esc(o) + '">' +
+            '<label><input type="checkbox" ' + (isActive ? "checked" : "") + '><span>' + esc(o) + "</span></label>" +
+            "</div>"
+          );
+        }
+        return '<div class="thf-opt' + (isActive ? " active" : "") + '" data-push-thf-opt="' + esc(o) + '">' + esc(o) + "</div>";
+      })
+      .join("");
+    return (
+      "<th>" +
+      '<div class="invoke-th-head">' +
+      '<div class="thf order-th-filter' + (active ? " active" : "") + '" data-push-thf="' + key + '" title="筛选">' +
+      '<span class="thf-name order-th-name">' + esc(name) + "</span>" +
+      '<span class="thf-icon">' + icon("filter") + "</span>" +
+      '<div class="thf-menu order-thf-menu" data-push-thf-menu="' + key + '">' +
+      '<div class="thf-opt' + (!active ? " active" : "") + '" data-push-thf-opt="">全部</div>' +
+      opts +
+      "</div></div></div></th>"
+    );
+  }
+
+  function smsFindMessageById(id) {
+    return (
+      D.sms.find(function (m) {
+        return String(m.id) === String(id);
+      }) || null
+    );
+  }
+
+  function smsSortState() {
+    return state.smsSort || (state.smsSort = {});
+  }
+
+  function smsSortValue(m, key) {
+    if (key === "sendCount") return pushNumberValue(m.sendCount);
+    if (key === "updateTime") return m.updateTime || "";
+    if (key === "sendTime") return m.sendTime || "";
+    return "";
+  }
+
+  function smsSortTh(key, name) {
+    return (
+      "<th>" +
+      '<span class="order-th-sort" data-sms-sort="' + key + '" title="点击排序">' +
+      '<span class="order-th-name">' + esc(name) + "</span>" +
+      sortIndFrom(smsSortState(), key) +
+      "</span></th>"
+    );
+  }
+
+  function smsFilterTh(key, name, options, selected) {
+    var opts = options
+      .map(function (o) {
+        return '<div class="thf-opt' + (selected === o ? " active" : "") + '" data-sms-thf-opt="' + esc(o) + '">' + esc(o) + "</div>";
+      })
+      .join("");
+    return (
+      "<th>" +
+      '<div class="order-th-head">' +
+      '<span class="thf order-th-filter' + (selected ? " active" : "") + '" data-sms-thf="' + esc(key) + '" title="筛选">' +
+      '<span class="thf-name order-th-name">' + esc(name) + "</span>" +
+      '<span class="thf-icon">' + icon("filter") + "</span>" +
+      '<div class="thf-menu order-thf-menu" data-sms-thf-menu="' + esc(key) + '">' +
+      '<div class="thf-opt' + (!selected ? " active" : "") + '" data-sms-thf-opt="">全部</div>' +
+      opts +
+      "</div></span></div></th>"
+    );
+  }
+
+  function smsListData() {
+    var route = "message/sms";
+    var f = state.filter[route] || (state.filter[route] = {});
+    var rows = D.sms.slice();
+    if (f.keyword) {
+      var kw = f.keyword.toLowerCase();
+      rows = rows.filter(function (m) {
+        return String(m.content || "").toLowerCase().indexOf(kw) >= 0 || String(m.operator || "").toLowerCase().indexOf(kw) >= 0;
+      });
+    }
+    if (f.updateStart || f.updateEnd) {
+      rows = rows.filter(function (m) {
+        return pushDateInRange(m.updateTime, f.updateStart, f.updateEnd);
+      });
+    }
+    if (f.sendStart || f.sendEnd) {
+      rows = rows.filter(function (m) {
+        return pushDateInRange(m.sendTime, f.sendStart, f.sendEnd);
+      });
+    }
+    if (f.pushType) {
+      rows = rows.filter(function (m) {
+        return m.pushType === f.pushType;
+      });
+    }
+    if (f.status) {
+      rows = rows.filter(function (m) {
+        return m.status === f.status;
+      });
+    }
+    if (f.templateName) {
+      rows = rows.filter(function (m) {
+        return m.templateName === f.templateName;
+      });
+    }
+    var sort = smsSortState();
+    if (sort.key && sort.dir) {
+      var dir = sort.dir === 1 ? 1 : -1;
+      rows.sort(function (a, b) {
+        var av = smsSortValue(a, sort.key);
+        var bv = smsSortValue(b, sort.key);
+        if (typeof av === "number" && typeof bv === "number") {
+          if (av === bv) return 0;
+          return av < bv ? -dir : dir;
+        }
+        return String(av).localeCompare(String(bv), "zh-CN") * dir;
+      });
+    }
+    return { rows: rows, total: rows.length, f: f };
+  }
+
+  function smsMessageContentCell(m) {
+    return (
+      '<td class="message-content-cell message-sms-content-cell">' +
+      '<div class="message-content-preview">' +
+      '<div class="message-content-text">' + esc(m.content || "-") + "</div>" +
+      "</div>" +
+      '<div class="message-content-popover">' +
+      '<div class="message-popover-title">短信内容</div>' +
+      '<div class="message-popover-text">' + esc(m.content || "-") + "</div>" +
+      "</div>" +
+      "</td>"
+    );
+  }
+
+  function smsSentUserTableRows(rows, emptyText) {
+    if (!rows.length) {
+      return '<tr><td colspan="5"><div class="table-empty">' + esc(emptyText || "暂无数据") + "</div></td></tr>";
+    }
+    return rows
+      .map(function (u) {
+        return (
+          "<tr>" +
+          "<td>" + esc(u.id) + "</td>" +
+          "<td>" + esc(u.account) + "</td>" +
+          "<td>" + esc(u.name || "-") + "</td>" +
+          "<td>" + pushScopeUserTypeTag(u.type) + "</td>" +
+          "<td>" + esc(u.customer || u.name || "-") + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+  }
+
+  function smsSentUserCard(m, view) {
+    var pageSize = 10;
+    var rows = pushUsersByIds(m.targetUserIds || []);
+    var filteredRows = rows.filter(function (u) {
+      return !view.userType || u.type === view.userType;
+    });
+    var pages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+    view.page = Math.min(Math.max(1, view.page || 1), pages);
+    var slice = filteredRows.slice((view.page - 1) * pageSize, view.page * pageSize);
+    var hasFilter = !!view.userType;
+    var countText = hasFilter ? filteredRows.length + " / " + rows.length + " 人" : rows.length + " 人";
+    var emptyText = rows.length ? "暂无符合条件的用户" : "暂无发送用户";
+    return (
+      '<section class="user-detail-card message-detail-receipt-card">' +
+      '<div class="user-detail-card-head">' +
+      '<div class="user-detail-title">发送用户</div>' +
+      '<div class="user-detail-actions"><span class="message-detail-count">' + esc(countText) + "</span></div>" +
+      "</div>" +
+      '<div class="message-detail-table-wrap sms-detail-user-wrap">' +
+      '<table class="table table--standard-head message-detail-table sms-detail-user-table"><thead><tr>' +
+      "<th>用户ID</th><th>账号/手机号</th><th>姓名</th>" +
+      pushMessageDetailFilterTh("userType", "用户类型", ["普通用户", "试用用户", "付费用户", "内部用户"], view.userType || "") +
+      "<th>客户名称</th>" +
+      "</tr></thead><tbody>" +
+      smsSentUserTableRows(slice, emptyText) +
+      "</tbody></table></div>" +
+      pushMessageDetailPagerHtml(view.page, filteredRows.length, pageSize) +
+      "</section>"
+    );
+  }
+
+  function smsDetailHtml(m, view) {
+    view = view || {};
+    var summaryItems = [
+      { k: "短信模板", v: esc(m.templateName || "-") },
+      { k: "推送类型", v: pushTypePlainTag(m.pushType) },
+      { k: "状态", v: tag(m.status) },
+      { k: "操作人", v: esc(m.operator || "-") },
+      { k: "发送数量", v: esc(pushCountText(m.sendCount)) },
+      { k: "最近修改时间", v: esc(m.updateTime || "-") },
+      { k: "发送时间", v: esc(m.sendTime || "-") }
+    ];
+    if (m.pushType === "定时推送") {
+      summaryItems.splice(2, 0, { k: "定时设定时间", v: esc(m.scheduleAt || m.sendTime || "-") });
+    }
+    var summaryHtml = summaryItems
+      .map(function (item) {
+        return '<div class="desc-item"><div class="k">' + esc(item.k) + '</div><div class="v">' + item.v + "</div></div>";
+      })
+      .join("");
+    return (
+      '<div class="message-detail-layout">' +
+      '<section class="user-detail-card">' +
+      '<div class="user-detail-card-head"><div class="user-detail-title">短信基本信息</div></div>' +
+      '<div class="desc-grid message-detail-desc-grid">' + summaryHtml + "</div>" +
+      "</section>" +
+      '<section class="user-detail-card">' +
+      '<div class="user-detail-card-head"><div class="user-detail-title">短信内容</div></div>' +
+      '<div class="message-detail-content">' +
+      '<div class="message-preview">' +
+      '<div class="message-preview-content message-preview-rich">' + esc(m.content || "-") + "</div>" +
+      "</div>" +
+      "</div>" +
+      "</section>" +
+      smsSentUserCard(m, view) +
+      "</div>"
+    );
+  }
+
+  function smsNextId() {
+    return D.sms.reduce(function (max, m) {
+      var v = parseInt(m.id, 10);
+      return isNaN(v) ? max : Math.max(max, v);
+    }, 0) + 1;
+  }
+
+  function smsOpenDetail(m) {
+    if (!m) return;
+    var view = {
+      userType: "",
+      page: 1
+    };
+    var mask = openModal({
+      title: "短信详情",
+      size: "modal--message-detail",
+      bodyClass: "message-detail-body",
+      body: ""
+    });
+    var renderDetail = function () {
+      var body = mask.querySelector(".modal-body");
+      if (!body) return;
+      body.innerHTML = smsDetailHtml(m, view);
+      body.querySelectorAll("[data-message-detail-thf]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (e.target && e.target.closest && e.target.closest(".thf-menu")) return;
+          var key = el.getAttribute("data-message-detail-thf");
+          var menu = body.querySelector('[data-message-detail-thf-menu="' + key + '"]');
+          if (!menu) return;
+          var open = menu.classList.contains("show");
+          closeThfMenus(menu);
+          if (open) {
+            menu.classList.remove("show");
+            resetThfMenu(menu);
+          } else {
+            positionThfMenu(el, menu);
+          }
+        });
+      });
+      body.querySelectorAll("[data-message-detail-thf-opt]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var menu = el.closest(".thf-menu");
+          var key = menu ? menu.getAttribute("data-message-detail-thf-menu") : "";
+          if (!key) return;
+          view[key] = el.getAttribute("data-message-detail-thf-opt") || "";
+          view.page = 1;
+          renderDetail();
+        });
+      });
+      body.querySelectorAll("[data-message-detail-page]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          if (el.disabled) return;
+          view.page = parseInt(el.getAttribute("data-message-detail-page"), 10) || 1;
+          renderDetail();
+        });
+      });
+      body.querySelectorAll("[data-message-detail-jump]").forEach(function (el) {
+        el.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            view.page = parseInt(el.value, 10) || 1;
+            renderDetail();
+          }
+        });
+        el.addEventListener("change", function () {
+          view.page = parseInt(el.value, 10) || 1;
+          renderDetail();
+        });
+      });
+    };
+    renderDetail();
+  }
+
+  function smsTemplates() {
+    return D.smsTemplates && D.smsTemplates.length
+      ? D.smsTemplates
+      : [
+          {
+            name: "接口上线",
+            content: "【五度易链API开放平台】${name}接口将在${time}准时上线，期待为您带来更多功能和更好的体验。",
+            fields: { name: "接口名称", time: "上线时间" }
+          }
+        ];
+  }
+
+  function smsTemplateNames() {
+    return smsTemplates().map(function (tpl) {
+      return tpl.name;
+    });
+  }
+
+  function smsTemplateByName(name) {
+    var list = smsTemplates();
+    return (
+      list.find(function (tpl) {
+        return tpl.name === name;
+      }) || list[0]
+    );
+  }
+
+  function smsTemplateFieldKeys(template) {
+    var keys = [];
+    String((template && template.content) || "").replace(/\$\{(\w+)\}/g, function (_, key) {
+      if (keys.indexOf(key) < 0) keys.push(key);
+      return "";
+    });
+    return keys;
+  }
+
+  function smsTemplateEmptyVars(template) {
+    var values = {};
+    smsTemplateFieldKeys(template).forEach(function (key) {
+      values[key] = "";
+    });
+    return values;
+  }
+
+  function smsTemplateValuesFor(template, values) {
+    return Object.assign(smsTemplateEmptyVars(template), values || {});
+  }
+
+  function smsTemplateFieldLabel(template, key) {
+    return (template && template.fields && template.fields[key]) || key;
+  }
+
+  function smsTemplateContent(template, values) {
+    values = values || {};
+    return String((template && template.content) || "").replace(/\$\{(\w+)\}/g, function (_, key) {
+      return values[key] || "";
+    });
+  }
+
+  function smsTemplateEditorHtml(template, values) {
+    values = smsTemplateValuesFor(template, values);
+    var parts = String((template && template.content) || "").split(/(\$\{\w+\})/g);
+    return parts
+      .map(function (part) {
+        var m = part.match(/^\$\{(\w+)\}$/);
+        if (!m) return '<span class="sms-template-text">' + esc(part) + "</span>";
+        var key = m[1];
+        var label = smsTemplateFieldLabel(template, key);
+        return '<input class="input sms-template-input" data-sms-var="' + esc(key) + '" placeholder="请输入' + esc(label) + '" value="' + esc(values[key] || "") + '">';
+      })
+      .join("");
+  }
+
+  function smsCreateTemplateName() {
+    var template = smsTemplateByName(state.smsCreateTemplateName);
+    return template ? template.name : "";
+  }
+
+  function smsCreateFormHtml() {
+    var template = smsTemplateByName(smsCreateTemplateName());
+    var values = smsTemplateValuesFor(template, state.smsCreateVars);
+    return (
+      '<div class="message-create-page message-sms-create-page">' +
+      '<div class="message-create-layout">' +
+      pushScopePanelHtml() +
+      '<section class="message-create-section">' +
+      '<div class="message-create-section-head"><div class="message-create-section-title">短信内容维护</div></div>' +
+      '<div class="message-create-section-body">' +
+      '<div class="form-grid message-create-grid sms-create-grid">' +
+      '<div class="form-item--full"><label><span class="req">*</span>选择短信模板</label><select class="select" data-sms-template>' + selectRequiredOptions(smsTemplateNames(), template.name) + "</select></div>" +
+      '<div class="form-item--full sms-template-field"><label><span class="req">*</span>短信内容</label>' +
+      '<div class="sms-template-content" data-sms-template-editor>' + smsTemplateEditorHtml(template, values) + "</div>" +
+      '<div class="hint">选择短信模板后，请按模板补齐短信内容中的可填字段。</div></div>' +
+      "</div></div></section>" +
+      "</div></div>"
+    );
+  }
+
+  function smsCollectTemplateVars(root) {
+    var values = {};
+    (root || app).querySelectorAll("[data-sms-var]").forEach(function (input) {
+      values[input.getAttribute("data-sms-var")] = String(input.value || "").trim();
+    });
+    return values;
+  }
+
+  function smsRenderTemplateEditor(values) {
+    var template = smsTemplateByName(state.smsCreateTemplateName);
+    var editor = app.querySelector("[data-sms-template-editor]");
+    if (!editor) return;
+    state.smsCreateVars = smsTemplateValuesFor(template, values || state.smsCreateVars);
+    editor.innerHTML = smsTemplateEditorHtml(template, state.smsCreateVars);
+    smsBindTemplateInputs(editor);
+  }
+
+  function smsBindTemplateInputs(root) {
+    (root || app).querySelectorAll("[data-sms-var]").forEach(function (input) {
+      input.addEventListener("input", function () {
+        state.smsCreateVars = smsCollectTemplateVars(app);
+      });
+    });
+  }
+
+  function smsCreatePayload() {
+    var template = smsTemplateByName(app.querySelector("[data-sms-template]") ? app.querySelector("[data-sms-template]").value : state.smsCreateTemplateName);
+    var values = smsCollectTemplateVars(app);
+    state.smsCreateTemplateName = template.name;
+    state.smsCreateVars = smsTemplateValuesFor(template, values);
+    return {
+      templateName: template.name,
+      templateValues: Object.assign({}, state.smsCreateVars),
+      content: smsTemplateContent(template, state.smsCreateVars),
+      targetUserIds: pushScopeSelectedIds(),
+      targetCount: pushScopeSelectedUsers().length
+    };
+  }
+
+  function smsValidatePayload(payload) {
+    if (!payload.targetCount) return "请选择发送范围";
+    if (!payload.templateName) return "请选择短信模板";
+    var template = smsTemplateByName(payload.templateName);
+    var keys = smsTemplateFieldKeys(template);
+    for (var i = 0; i < keys.length; i++) {
+      if (!payload.templateValues[keys[i]]) return "请填写" + smsTemplateFieldLabel(template, keys[i]);
+    }
+    if (!payload.content) return "请填写短信内容";
+    return "";
+  }
+
+  function smsPreviewHtml(payload, sendTimeText) {
+    return (
+      '<div class="message-preview">' +
+      '<div class="message-preview-meta">' +
+      '<span>' + esc(payload.templateName) + "</span>" +
+      '<span>发送范围：' + payload.targetCount + " 位用户</span>" +
+      (sendTimeText ? '<span>' + esc(sendTimeText) + "</span>" : "") +
+      "</div>" +
+      '<div class="message-preview-title">短信内容</div>' +
+      '<div class="message-preview-content">' + esc(payload.content || "-") + "</div>" +
+      "</div>"
+    );
+  }
+
+  function smsBackToList() {
+    state.editSmsMessage = null;
+    state.smsCreateTemplateName = "";
+    state.smsCreateVars = {};
+    state.messageCreateScope = null;
+    currentRoute = "message/sms";
+    state.page["message/sms"] = 1;
+    syncRouteHash(currentRoute);
+    render();
+  }
+
+  function smsEditScheduleText() {
+    var m = state.editSmsMessage;
+    if (!m || m.pushType !== "定时推送") return "";
+    return m.scheduleAt || m.sendTime || "";
+  }
+
+  function smsScheduleInputValue() {
+    return apiToDateTimeLocalValue(smsEditScheduleText() || apiNowText());
+  }
+
+  function smsNextPayloadId(existing) {
+    if (existing) return existing.id;
+    return smsNextId();
+  }
+
+  function smsSaveMessage(payload, action, scheduleAt) {
+    var now = apiNowText();
+    var existing = state.editSmsMessage ? smsFindMessageById(state.editSmsMessage.id) : null;
+    var isScheduled = action === "schedule";
+    var status = isScheduled && scheduleAt && scheduleAt > now ? "未发送" : "已发送";
+    var targetCount = payload.targetCount || 0;
+    var next = {
+      id: smsNextPayloadId(existing),
+      content: payload.content,
+      templateName: payload.templateName,
+      templateValues: Object.assign({}, payload.templateValues || {}),
+      targetUserIds: (payload.targetUserIds || []).slice(),
+      targetCount: targetCount,
+      pushType: isScheduled ? "定时推送" : "即时推送",
+      status: status,
+      sendCount: status === "已发送" ? targetCount : 0,
+      operator: state.user ? state.user.account : "admin",
+      updateTime: now,
+      sendTime: isScheduled ? scheduleAt : now,
+      scheduleAt: isScheduled ? scheduleAt : ""
+    };
+    if (existing) {
+      Object.assign(existing, next);
+    } else {
+      D.sms.unshift(next);
+    }
+    toast(isScheduled ? (status === "已发送" ? "定时短信已发送" : "定时短信已保存") : "短信已立即推送");
+    smsBackToList();
+  }
+
+  function smsOpenPreview() {
+    var payload = smsCreatePayload();
+    var err = smsValidatePayload(payload);
+    if (err) {
+      toast(err);
+      return;
+    }
+    var mask = openModal({
+      title: "短信预览",
+      size: "modal--lg",
+      body: smsPreviewHtml(payload, smsEditScheduleText()),
+      footer: '<button class="btn btn--primary" data-close-preview>知道了</button>'
+    });
+    mask.querySelector("[data-close-preview]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+  }
+
+  function smsOpenSchedule() {
+    var payload = smsCreatePayload();
+    var err = smsValidatePayload(payload);
+    if (err) {
+      toast(err);
+      return;
+    }
+    var mask = openModal({
+      title: "定时推送",
+      size: "modal--api-schedule",
+      body:
+        '<div class="api-schedule-form">' +
+        '<div class="form-item"><label><span class="req">*</span>推送时间</label><input class="input" type="datetime-local" step="1" data-sms-schedule-time value="' + esc(smsScheduleInputValue()) + '"></div>' +
+        '<div class="api-schedule-note">设置成功后，短信将在指定时间进入待发送队列。</div>' +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-ok>确定</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      var time = apiFormatScheduleTime(mask.querySelector("[data-sms-schedule-time]").value);
+      if (!time) {
+        toast("请选择定时推送时间");
+        return;
+      }
+      closeModal(mask);
+      smsSaveMessage(payload, "schedule", time);
+    });
+  }
+
+  function smsStartCreate(message) {
+    state.editSmsMessage = message
+      ? Object.assign({}, message, {
+          targetUserIds: Array.isArray(message.targetUserIds) ? message.targetUserIds.slice() : []
+        })
+      : null;
+    var template = smsTemplateByName(state.editSmsMessage && state.editSmsMessage.templateName);
+    state.smsCreateTemplateName = template.name;
+    state.smsCreateVars = smsTemplateValuesFor(template, state.editSmsMessage ? state.editSmsMessage.templateValues : {});
+    if (state.editSmsMessage) pushInitCreateScopeFromMessage(state.editSmsMessage);
+    else state.messageCreateScope = null;
+    currentRoute = "message/sms/create";
+    syncRouteHash(currentRoute);
+    render();
+  }
+
+  function smsOpenEditor(m) {
+    smsStartCreate(m || null);
+  }
+
+  function pushScopeUsers() {
+    return (D.users || []).slice();
+  }
+
+  function pushScopeState() {
+    if (!state.messageCreateScope) {
+      var selected = {};
+      pushScopeUsers().forEach(function (u) {
+        selected[String(u.id)] = true;
+      });
+      state.messageCreateScope = { type: "", types: [], keyword: "", selected: selected, view: "select" };
+    }
+    if (!state.messageCreateScope.view) state.messageCreateScope.view = "select";
+    if (!Array.isArray(state.messageCreateScope.types)) {
+      state.messageCreateScope.types = state.messageCreateScope.type ? [state.messageCreateScope.type] : [];
+    }
+    return state.messageCreateScope;
+  }
+
+  function pushScopeView() {
+    return pushScopeState().view || "select";
+  }
+
+  function pushScopeSetView(view) {
+    var scope = pushScopeState();
+    scope.view = view === "selected" ? "selected" : "select";
+    scope.typeMenuOpen = false;
+  }
+
+  function pushScopeApplyFilter(rows) {
+    var scope = pushScopeState();
+    var types = scope.types || [];
+    var keyword = String(scope.keyword || "").trim().toLowerCase();
+    if (types.length) {
+      rows = rows.filter(function (u) {
+        return types.indexOf(u.type) >= 0;
+      });
+    }
+    if (keyword) {
+      rows = rows.filter(function (u) {
+        return [u.id, u.account, u.customer || u.name || ""].some(function (field) {
+          return String(field == null ? "" : field).toLowerCase().indexOf(keyword) >= 0;
+        });
+      });
+    }
+    return rows;
+  }
+
+  function pushScopeFilteredUsers() {
+    return pushScopeApplyFilter(pushScopeUsers());
+  }
+
+  function pushScopeSelectedUsers() {
+    var scope = pushScopeState();
+    return pushScopeUsers().filter(function (u) {
+      return !!scope.selected[String(u.id)];
+    });
+  }
+
+  function pushScopeSelectedIds() {
+    return pushScopeSelectedUsers().map(function (u) {
+      return u.id;
+    });
+  }
+
+  function pushScopeTypeLabel(types) {
+    types = types || [];
+    if (!types.length) return "全部用户";
+    if (types.length === 1) return types[0];
+    return "已选 " + types.length + " 类用户";
+  }
+
+  function pushScopeTypeFilterHtml(scope) {
+    var selectedTypes = scope.types || [];
+    var types = ["付费用户", "试用用户", "普通用户", "内部用户"];
+    var typeOptions = types
+      .map(function (type) {
+        var checked = selectedTypes.indexOf(type) >= 0;
+        return '<label class="message-scope-type-option"><input type="checkbox" data-scope-type-opt="' + esc(type) + '"' + (checked ? " checked" : "") + '><span>' + esc(type) + "</span></label>";
+      })
+      .join("");
+    var typeFilter =
+      '<div class="message-scope-type-filter">' +
+      '<button type="button" class="message-scope-type-trigger" data-scope-type-trigger><span>' + esc(pushScopeTypeLabel(selectedTypes)) + "</span>" + icon("chevronDown") + "</button>" +
+      '<div class="message-scope-type-menu' + (scope.typeMenuOpen ? " show" : "") + '" data-scope-type-menu>' +
+      '<label class="message-scope-type-option"><input type="checkbox" data-scope-type-all' + (!selectedTypes.length ? " checked" : "") + '><span>全部用户</span></label>' +
+      typeOptions +
+      "</div>" +
+      "</div>";
+    return typeFilter;
+  }
+
+  function pushScopeKeywordHtml(scope) {
+    return (
+      '<label class="message-scope-search">' +
+      icon("search") +
+      '<input class="input" data-scope-keyword placeholder="输入用户ID/账号/手机号/名称进行查询" value="' + esc(scope.keyword || "") + '">' +
+      "</label>"
+    );
+  }
+
+  function pushScopeSelectBodyHtml(scope, rows, selectedUsers, allVisible, someVisible) {
+    var body = rows.length
+      ? rows
+          .map(function (u) {
+            var checked = !!scope.selected[String(u.id)];
+            return (
+              '<tr class="' + (checked ? "is-selected" : "") + '">' +
+              '<td><input type="checkbox" data-scope-user="' + u.id + '"' + (checked ? " checked" : "") + "></td>" +
+              "<td>" + u.id + "</td>" +
+              "<td>" + esc(u.account) + "</td>" +
+              "<td>" + pushScopeUserTypeTag(u.type) + "</td>" +
+              "<td>" + esc(u.customer || u.name || "-") + "</td>" +
+              "</tr>"
+            );
+          })
+          .join("")
+      : '<tr><td colspan="5"><div class="table-empty">暂无可选用户</div></td></tr>';
+    return (
+      '<div class="message-scope-toolbar">' +
+      '<div class="message-scope-filters">' + pushScopeKeywordHtml(scope) + pushScopeTypeFilterHtml(scope) + "</div>" +
+      '<button type="button" class="btn btn--ghost btn--sm" data-scope-import>' + icon("upload") + "从文件导入</button>" +
+      '<input type="file" data-scope-import-file accept=".csv,.txt,.xls,.xlsx" hidden>' +
+      "</div>" +
+      '<div class="message-scope-table-wrap message-scope-table-wrap--select">' +
+      '<table class="table message-scope-table"><thead><tr>' +
+      '<th><label class="message-scope-all"><input type="checkbox" data-scope-check-all' + (allVisible ? " checked" : "") + ' data-scope-some="' + (someVisible && !allVisible ? "1" : "") + '"><span>全选</span></label></th>' +
+      "<th>用户ID</th><th>账号/手机号</th><th>用户类型</th><th>客户名称</th>" +
+      "</tr></thead><tbody>" + body + "</tbody></table>" +
+      "</div>"
+    );
+  }
+
+  function pushScopeSelectedBodyHtml(scope, selectedUsers) {
+    var visibleUsers = pushScopeApplyFilter(selectedUsers);
+    var body = visibleUsers.length
+      ? visibleUsers
+          .map(function (u, idx) {
+            return (
+              '<tr class="is-selected">' +
+              "<td>" + (idx + 1) + "</td>" +
+              "<td>" + u.id + "</td>" +
+              "<td>" + esc(u.account) + "</td>" +
+              "<td>" + pushScopeUserTypeTag(u.type) + "</td>" +
+              "<td>" + esc(u.customer || u.name || "-") + "</td>" +
+              '<td><span class="link text-danger" data-scope-remove="' + u.id + '">移除</span></td>' +
+              "</tr>"
+            );
+          })
+          .join("")
+      : '<tr><td colspan="6"><div class="table-empty">暂无符合筛选条件的已选用户</div></td></tr>';
+    return (
+      '<div class="message-scope-toolbar message-scope-toolbar--selected">' +
+      '<div class="message-scope-filters">' + pushScopeKeywordHtml(scope) + pushScopeTypeFilterHtml(scope) + "</div>" +
+      '<button type="button" class="btn btn--ghost btn--sm message-scope-clear-btn" data-scope-clear>' + icon("trash") + "清空已选</button>" +
+      "</div>" +
+      '<div class="message-scope-table-wrap message-scope-table-wrap--selected">' +
+      '<table class="table message-scope-table message-scope-table--selected"><thead><tr>' +
+      "<th>序号</th><th>用户ID</th><th>账号/手机号</th><th>用户类型</th><th>客户名称</th><th>操作</th>" +
+      "</tr></thead><tbody>" + body + "</tbody></table>" +
+      "</div>"
+    );
+  }
+
+  function pushScopePanelHtml() {
+    var scope = pushScopeState();
+    var rows = pushScopeFilteredUsers();
+    var selectedUsers = pushScopeSelectedUsers();
+    var allUsers = pushScopeUsers();
+    var allVisible = rows.length > 0 && rows.every(function (u) {
+      return !!scope.selected[String(u.id)];
+    });
+    var someVisible = rows.some(function (u) {
+      return !!scope.selected[String(u.id)];
+    });
+    var view = pushScopeView();
+    return (
+      '<aside class="message-scope-panel" data-message-scope-panel>' +
+      '<div class="message-scope-head">' +
+      '<div class="message-scope-head-main"><div class="message-scope-title">发送范围</div><div class="message-scope-sub">已选 ' + selectedUsers.length + " / " + allUsers.length + " 位用户</div></div>" +
+      '<div class="seg-tabs message-scope-tabs">' +
+      '<button type="button" class="seg' + (view === "select" ? " active" : "") + '" data-scope-view="select">选择用户</button>' +
+      '<button type="button" class="seg' + (view === "selected" ? " active" : "") + '" data-scope-view="selected">已选用户 ' + selectedUsers.length + "</button>" +
+      "</div>" +
+      "</div>" +
+      (view === "selected"
+        ? pushScopeSelectedBodyHtml(scope, selectedUsers)
+        : pushScopeSelectBodyHtml(scope, rows, selectedUsers, allVisible, someVisible)) +
+      "</aside>"
+    );
+  }
+
+  function pushRenderScopePanel() {
+    var panel = app.querySelector("[data-message-scope-panel]");
+    if (!panel) return;
+    panel.outerHTML = pushScopePanelHtml();
+    pushBindScopePanel();
+  }
+
+  function pushImportScopeFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var raw = String(reader.result || "");
+      var tokenMap = {};
+      raw.split(/[\s,，;；、|]+/).forEach(function (token) {
+        token = token.trim();
+        if (token) tokenMap[token] = true;
+      });
+      var scope = pushScopeState();
+      var imported = {};
+      var count = 0;
+      pushScopeUsers().forEach(function (u) {
+        if (tokenMap[String(u.id)] || tokenMap[String(u.account)]) {
+          imported[String(u.id)] = true;
+          count++;
+        }
+      });
+      if (count) scope.selected = imported;
+      if (count) scope.view = "selected";
+      pushRenderScopePanel();
+      toast(count ? "已按文件导入选择 " + count + " 位用户" : "未匹配到可选用户");
+    };
+    reader.readAsText(file);
+  }
+
+  function pushBindScopePanel() {
+    var panel = app.querySelector("[data-message-scope-panel]");
+    if (!panel) return;
+    panel.querySelectorAll("[data-scope-view]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        pushScopeSetView(btn.getAttribute("data-scope-view"));
+        pushRenderScopePanel();
+      });
+    });
+    var all = panel.querySelector("[data-scope-check-all]");
+    if (all) {
+      all.indeterminate = all.getAttribute("data-scope-some") === "1";
+      all.addEventListener("change", function () {
+        var scope = pushScopeState();
+        pushScopeFilteredUsers().forEach(function (u) {
+          if (all.checked) scope.selected[String(u.id)] = true;
+          else delete scope.selected[String(u.id)];
+        });
+        pushRenderScopePanel();
+      });
+    }
+    var keyword = panel.querySelector("[data-scope-keyword]");
+    if (keyword) {
+      var commitScopeKeyword = function () {
+        var scope = pushScopeState();
+        var val = keyword.value.trim();
+        if (val === (scope.keyword || "")) return;
+        scope.keyword = val;
+        scope.typeMenuOpen = false;
+        pushRenderScopePanel();
+      };
+      keyword.addEventListener("blur", commitScopeKeyword);
+      keyword.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commitScopeKeyword();
+        }
+      });
+    }
+    var typeTrigger = panel.querySelector("[data-scope-type-trigger]");
+    var typeMenu = panel.querySelector("[data-scope-type-menu]");
+    if (typeTrigger && typeMenu) {
+      typeTrigger.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var scope = pushScopeState();
+        scope.typeMenuOpen = !scope.typeMenuOpen;
+        typeMenu.classList.toggle("show", scope.typeMenuOpen);
+      });
+      typeMenu.addEventListener("click", function (e) {
+        e.stopPropagation();
+      });
+      if (!pushBindScopePanel._typeMenuCloser) {
+        pushBindScopePanel._typeMenuCloser = function (e) {
+          var activePanel = app.querySelector("[data-message-scope-panel]");
+          if (!activePanel) return;
+          var activeMenu = activePanel.querySelector("[data-scope-type-menu]");
+          var activeTrigger = activePanel.querySelector("[data-scope-type-trigger]");
+          if (!activeMenu || !activeMenu.classList.contains("show")) return;
+          if (activePanel.contains(e.target) && (!activeTrigger || activeTrigger.contains(e.target) || activeMenu.contains(e.target))) {
+            return;
+          }
+          if (state.messageCreateScope) state.messageCreateScope.typeMenuOpen = false;
+          activeMenu.classList.remove("show");
+        };
+        document.addEventListener("click", pushBindScopePanel._typeMenuCloser);
+      }
+    }
+    var typeAll = panel.querySelector("[data-scope-type-all]");
+    if (typeAll) {
+      typeAll.addEventListener("change", function () {
+        var scope = pushScopeState();
+        scope.types = [];
+        scope.type = "";
+        scope.typeMenuOpen = true;
+        pushRenderScopePanel();
+      });
+    }
+    panel.querySelectorAll("[data-scope-type-opt]").forEach(function (input) {
+      input.addEventListener("change", function () {
+        var scope = pushScopeState();
+        var type = input.getAttribute("data-scope-type-opt");
+        var types = (scope.types || []).slice();
+        if (input.checked && types.indexOf(type) < 0) types.push(type);
+        if (!input.checked) {
+          types = types.filter(function (item) {
+            return item !== type;
+          });
+        }
+        scope.types = types;
+        scope.type = types.length === 1 ? types[0] : "";
+        scope.typeMenuOpen = true;
+        pushRenderScopePanel();
+      });
+    });
+    panel.querySelectorAll("[data-scope-user]").forEach(function (input) {
+      input.addEventListener("change", function () {
+        var scope = pushScopeState();
+        var id = input.getAttribute("data-scope-user");
+        if (input.checked) scope.selected[id] = true;
+        else delete scope.selected[id];
+        pushRenderScopePanel();
+      });
+    });
+    panel.querySelectorAll("[data-scope-remove]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        delete pushScopeState().selected[btn.getAttribute("data-scope-remove")];
+        pushRenderScopePanel();
+      });
+    });
+    var clear = panel.querySelector("[data-scope-clear]");
+    if (clear) {
+      clear.addEventListener("click", function () {
+        pushScopeState().selected = {};
+        pushRenderScopePanel();
+      });
+    }
+    var importBtn = panel.querySelector("[data-scope-import]");
+    var importFile = panel.querySelector("[data-scope-import-file]");
+    if (importBtn && importFile) {
+      importBtn.addEventListener("click", function () {
+        importFile.click();
+      });
+      importFile.addEventListener("change", function () {
+        pushImportScopeFile(importFile.files && importFile.files[0]);
+        importFile.value = "";
+      });
+    }
+  }
+
+  function pushCreateFormHtml() {
+    var draft = state.editMessage || {};
+    var draftMethods = pushMethodSelectedValues(draft.method);
+    if (!draftMethods.length) draftMethods = ["站内信"];
+    var draftContent = draft.contentHtml ? pushSanitizeRichHtml(draft.contentHtml) : esc(draft.content || "").replace(/\n/g, "<br>");
+    var categories = pushMessageCategories();
+    return (
+      '<div class="message-create-page">' +
+      '<div class="message-create-layout">' +
+      pushScopePanelHtml() +
+      '<section class="message-create-section">' +
+      '<div class="message-create-section-head"><div class="message-create-section-title">消息内容维护</div></div>' +
+      '<div class="message-create-section-body">' +
+      '<div class="form-grid message-create-grid">' +
+      '<div class="form-item"><label><span class="req">*</span>消息分类</label><div class="message-category-field"><select class="select" data-msg-field="category">' + selectRequiredOptions(categories, draft.category || categories[0] || "") + '</select><button class="btn btn--text" data-msg-category-add>' + icon("plus") + "新建</button></div></div>" +
+      '<div class="form-item"><label><span class="req">*</span>发送方式</label><div class="message-method-checks" data-msg-method-group>' +
+      '<label class="message-check"><input type="checkbox" data-msg-method="站内信"' + (draftMethods.indexOf("站内信") >= 0 ? " checked" : "") + '><span>站内信</span></label>' +
+      '<label class="message-check"><input type="checkbox" data-msg-method="邮箱"' + (draftMethods.indexOf("邮箱") >= 0 ? " checked" : "") + '><span>邮箱</span></label>' +
+      "</div></div>" +
+      '<div class="form-item--full"><label><span class="req">*</span>消息标题</label><input class="input" data-msg-field="title" maxlength="100" value="' + esc(draft.title || "") + '" placeholder="请输入消息标题，最多100个字符"><div class="form-counter"><span data-title-count>' + String((draft.title || "").length) + '</span>/100</div></div>' +
+      '<div class="form-item--full message-content-field"><label><span class="req">*</span>消息内容</label><div class="message-editor-shell" role="group" aria-label="消息富文本编辑器">' +
+      '<div class="message-editor-toolbar" aria-label="富文本工具栏">' +
+      '<div class="rich-tool-group rich-tool-group--select">' +
+      '<select class="select select--sm rich-tool-select" data-rich-font aria-label="字体"><option value="">字体</option><option value="Microsoft YaHei">微软雅黑</option><option value="SimSun">宋体</option><option value="SimHei">黑体</option><option value="Arial">Arial</option></select>' +
+      '<select class="select select--sm rich-tool-select" data-rich-size aria-label="字号"><option value="">字号</option><option value="2">12px</option><option value="3">14px</option><option value="4">16px</option><option value="5">18px</option><option value="6">24px</option></select>' +
+      "</div>" +
+      '<span class="rich-tool-divider"></span>' +
+      '<div class="rich-tool-group">' +
+      '<button type="button" class="rich-tool-btn" data-rich-command="bold" data-rich-state="bold" title="加粗" aria-label="加粗"><span class="rich-tool-bold">B</span></button>' +
+      "</div>" +
+      '<span class="rich-tool-divider"></span>' +
+      '<div class="rich-tool-group">' +
+      '<button type="button" class="rich-tool-btn" data-rich-command="justifyLeft" data-rich-state="justifyLeft" title="左对齐" aria-label="左对齐">左</button>' +
+      '<button type="button" class="rich-tool-btn" data-rich-command="justifyCenter" data-rich-state="justifyCenter" title="居中" aria-label="居中">中</button>' +
+      '<button type="button" class="rich-tool-btn" data-rich-command="justifyRight" data-rich-state="justifyRight" title="右对齐" aria-label="右对齐">右</button>' +
+      "</div>" +
+      '<span class="rich-tool-divider"></span>' +
+      '<div class="rich-tool-group">' +
+      '<button type="button" class="rich-tool-btn rich-tool-btn--wide" data-rich-link title="插入超链接">链接</button>' +
+      '<button type="button" class="rich-tool-btn rich-tool-btn--wide" data-rich-image title="插入图片">图片</button>' +
+      "</div>" +
+      "</div>" +
+      '<div class="message-rich-editor" data-msg-field="content" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="false" data-placeholder="请输入消息内容">' + draftContent + "</div>" +
+      "</div></div>" +
+      "</div></div></section>" +
+      "</div></div>"
+    );
+  }
+
+  function pushMessageMethodValue() {
+    var selected = [];
+    app.querySelectorAll("[data-msg-method]").forEach(function (el) {
+      if (el.checked) selected.push(el.getAttribute("data-msg-method"));
+    });
+    if (selected.indexOf("站内信") >= 0 && selected.indexOf("邮箱") >= 0) return "站内信，邮箱";
+    return selected[0] || "";
+  }
+
+  function pushSanitizeRichHtml(html) {
+    var template = document.createElement("template");
+    template.innerHTML = String(html || "");
+    var allowed = {
+      A: true,
+      B: true,
+      BR: true,
+      DIV: true,
+      EM: true,
+      FONT: true,
+      I: true,
+      IMG: true,
+      LI: true,
+      OL: true,
+      P: true,
+      SPAN: true,
+      STRONG: true,
+      U: true,
+      UL: true
+    };
+    var clean = function (root) {
+      Array.prototype.slice.call(root.childNodes).forEach(function (node) {
+        if (node.nodeType === 3) return;
+        if (node.nodeType !== 1) {
+          node.parentNode.removeChild(node);
+          return;
+        }
+        if (!allowed[node.tagName]) {
+          while (node.firstChild) node.parentNode.insertBefore(node.firstChild, node);
+          node.parentNode.removeChild(node);
+          return;
+        }
+        Array.prototype.slice.call(node.attributes).forEach(function (attr) {
+          var name = attr.name.toLowerCase();
+          var value = String(attr.value || "");
+          var keep = false;
+          if (name === "href") keep = /^(https?:|mailto:|#)/i.test(value);
+          if (name === "src") keep = /^(https?:|data:image\/)/i.test(value);
+          if (name === "alt" || name === "title" || name === "target" || name === "face" || name === "size") keep = true;
+          if (name === "style") keep = !/(javascript:|expression|url\s*\()/i.test(value);
+          if (!keep || name.indexOf("on") === 0) node.removeAttribute(attr.name);
+        });
+        if (node.tagName === "A" && node.getAttribute("href")) node.setAttribute("target", "_blank");
+        clean(node);
+      });
+    };
+    clean(template.content);
+    return template.innerHTML;
+  }
+
+  function pushCreatePayload() {
+    var get = function (field) {
+      var el = app.querySelector('[data-msg-field="' + field + '"]');
+      return el ? String(el.value || "").trim() : "";
+    };
+    var editor = app.querySelector('[data-msg-field="content"]');
+    var contentText = editor ? String(editor.innerText || "").trim() : "";
+    var contentHtml = editor ? pushSanitizeRichHtml(editor.innerHTML) : "";
+    var targetUsers = pushScopeSelectedUsers();
+    return {
+      category: get("category"),
+      method: pushMessageMethodValue(),
+      title: get("title"),
+      content: contentText,
+      contentHtml: contentHtml,
+      targetUserIds: pushScopeSelectedIds(),
+      targetCount: targetUsers.length
+    };
+  }
+
+  function pushValidatePayload(payload) {
+    if (!payload.category) return "请选择消息分类";
+    if (!payload.method) return "请选择发送方式";
+    if (!payload.title) return "请输入消息标题";
+    if (payload.title.length > 100) return "消息标题最多输入100个字符";
+    if (!payload.content) return "请输入消息内容";
+    if (!payload.targetCount) return "请选择发送范围";
+    return "";
+  }
+
+  function pushPreviewHtml(payload, sendTimeText) {
+    return (
+      '<div class="message-preview">' +
+      '<div class="message-preview-meta">' +
+      '<span>' + esc(payload.category) + "</span>" +
+      '<span>' + esc(payload.method) + "</span>" +
+      '<span>发送范围：' + payload.targetCount + " 位用户</span>" +
+      (sendTimeText ? '<span>' + esc(sendTimeText) + "</span>" : "") +
+      "</div>" +
+      '<div class="message-preview-title">' + esc(payload.title) + "</div>" +
+      '<div class="message-preview-content message-preview-rich">' + (payload.contentHtml || esc(payload.content)) + "</div>" +
+      "</div>"
+    );
+  }
+
+  function pushBackToList() {
+    state.editMessage = null;
+    state.messageCreateScope = null;
+    currentRoute = "message/push";
+    state.page["message/push"] = 1;
+    syncRouteHash(currentRoute);
+    render();
+  }
+
+  function pushSaveMessage(payload, action, scheduleAt) {
+    var now = apiNowText();
+    var method = payload.method;
+    var targetCount = payload.targetCount || 0;
+    var existing = state.editMessage ? pushFindMessageById(state.editMessage.id) : null;
+    var isScheduled = action === "schedule";
+    var status = isScheduled && scheduleAt && scheduleAt > now ? "未发送" : "已发送";
+    var delivery = pushBuildMessageDeliveryState(payload.targetUserIds, status, method);
+    var nextId = existing ? existing.id : D.messages.reduce(function (max, m) {
+      var v = parseInt(m.id, 10);
+      return isNaN(v) ? max : Math.max(max, v);
+    }, 0) + 1;
+    var next = {
+      id: nextId,
+      category: payload.category,
+      title: payload.title,
+      content: payload.content,
+      contentHtml: payload.contentHtml,
+      targetUserIds: (payload.targetUserIds || []).slice(),
+      targetCount: targetCount,
+      pushType: isScheduled ? "定时推送" : "即时推送",
+      method: method,
+      status: status,
+      sendCount: delivery.sendCount,
+      readCount: delivery.readCount,
+      unreadCount: delivery.unreadCount,
+      readUserIds: delivery.readUserIds,
+      unreadUserIds: delivery.unreadUserIds,
+      operator: state.user ? state.user.account : "admin",
+      updateTime: now,
+      sendTime: isScheduled ? scheduleAt : now,
+      scheduleAt: isScheduled ? scheduleAt : ""
+    };
+    if (existing) {
+      Object.assign(existing, next);
+    } else {
+      D.messages.unshift(next);
+    }
+    state.editMessage = null;
+    state.messageCreateScope = null;
+    toast(isScheduled ? (status === "已发送" ? "定时推送已发送" : "定时推送已设置") : "消息已立即推送");
+    pushBackToList();
+  }
+
+  function pushOpenPreview() {
+    var payload = pushCreatePayload();
+    var err = pushValidatePayload(payload);
+    if (err) {
+      toast(err);
+      return;
+    }
+    var mask = openModal({
+      title: "消息预览",
+      size: "modal--lg",
+      body: pushPreviewHtml(payload, pushEditScheduleText()),
+      footer: '<button class="btn btn--primary" data-close-preview>知道了</button>'
+    });
+    mask.querySelector("[data-close-preview]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+  }
+
+  function pushOpenSchedule() {
+    var payload = pushCreatePayload();
+    var err = pushValidatePayload(payload);
+    if (err) {
+      toast(err);
+      return;
+    }
+    var mask = openModal({
+      title: "定时推送",
+      size: "modal--api-schedule",
+      body:
+        '<div class="api-schedule-form">' +
+        '<div class="form-item"><label><span class="req">*</span>推送时间</label><input class="input" type="datetime-local" step="1" data-push-schedule-time value="' + esc(pushEditScheduleInputValue()) + '"></div>' +
+        '<div class="api-schedule-note">设置成功后，消息将在指定时间进入待发送队列。</div>' +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-ok>确定</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      var time = apiFormatScheduleTime(mask.querySelector("[data-push-schedule-time]").value);
+      if (!time) {
+        toast("请选择定时推送时间");
+        return;
+      }
+      payload.pushType = "定时推送";
+      closeModal(mask);
+      pushSaveMessage(payload, "schedule", time);
+    });
+  }
+
+  function pushOpenCategoryCreate() {
+    var mask = openModal({
+      title: "批量新建消息分类",
+      size: "modal--lg",
+      body:
+        '<div class="message-category-create">' +
+        '<div class="form-item"><label><span class="req">*</span>分类名称</label><textarea class="textarea" data-msg-category-names placeholder="请输入分类名称，多个分类可换行或用逗号分隔"></textarea></div>' +
+        '<div class="api-schedule-note">保存后会加入消息分类下拉，可一次创建多个分类。</div>' +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-ok>确定</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      var raw = mask.querySelector("[data-msg-category-names]").value || "";
+      var names = raw
+        .split(/[\n,，;；、]+/)
+        .map(function (name) {
+          return name.trim();
+        })
+        .filter(Boolean);
+      var list = pushMessageCategories();
+      var added = [];
+      names.forEach(function (name) {
+        if (list.indexOf(name) < 0 && added.indexOf(name) < 0) added.push(name);
+      });
+      if (!added.length) {
+        toast("请输入新的分类名称");
+        return;
+      }
+      Array.prototype.push.apply(list, added);
+      var select = app.querySelector('[data-msg-field="category"]');
+      if (select) {
+        select.innerHTML = selectRequiredOptions(list, added[0]);
+        select.value = added[0];
+      }
+      closeModal(mask);
+      toast("已新增 " + added.length + " 个分类");
+    });
+  }
+
+  function pushBindRichEditor() {
+    var editor = app.querySelector(".message-rich-editor");
+    if (!editor) return;
+    var focusEditor = function () {
+      editor.focus();
+    };
+    var updateActiveState = function () {
+      app.querySelectorAll("[data-rich-state]").forEach(function (btn) {
+        var command = btn.getAttribute("data-rich-state");
+        var active = false;
+        try {
+          active = document.queryCommandState(command);
+        } catch (err) {
+          active = false;
+        }
+        btn.classList.toggle("is-active", !!active);
+      });
+    };
+    app.querySelectorAll("[data-rich-command]").forEach(function (btn) {
+      btn.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+      });
+      btn.addEventListener("click", function () {
+        focusEditor();
+        document.execCommand(btn.getAttribute("data-rich-command"), false, null);
+        updateActiveState();
+      });
+    });
+    var font = app.querySelector("[data-rich-font]");
+    if (font) {
+      font.addEventListener("change", function () {
+        if (!font.value) return;
+        focusEditor();
+        document.execCommand("fontName", false, font.value);
+        font.value = "";
+        updateActiveState();
+      });
+    }
+    var size = app.querySelector("[data-rich-size]");
+    if (size) {
+      size.addEventListener("change", function () {
+        if (!size.value) return;
+        focusEditor();
+        document.execCommand("fontSize", false, size.value);
+        size.value = "";
+        updateActiveState();
+      });
+    }
+    var link = app.querySelector("[data-rich-link]");
+    if (link) {
+      link.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+      });
+      link.addEventListener("click", function () {
+        focusEditor();
+        var url = window.prompt("请输入链接地址");
+        if (!url) return;
+        url = url.trim();
+        if (!/^https?:\/\//i.test(url) && url.indexOf("mailto:") !== 0) url = "https://" + url;
+        var selected = window.getSelection ? String(window.getSelection().toString() || "") : "";
+        if (selected) {
+          document.execCommand("createLink", false, url);
+        } else {
+          document.execCommand("insertHTML", false, '<a href="' + esc(url) + '" target="_blank">' + esc(url) + "</a>");
+        }
+        updateActiveState();
+      });
+    }
+    var image = app.querySelector("[data-rich-image]");
+    if (image) {
+      image.addEventListener("mousedown", function (e) {
+        e.preventDefault();
+      });
+      image.addEventListener("click", function () {
+        focusEditor();
+        var url = window.prompt("请输入图片地址");
+        if (!url) return;
+        url = url.trim();
+        if (!/^https?:\/\//i.test(url) && !/^data:image\//i.test(url)) url = "https://" + url;
+        document.execCommand("insertHTML", false, '<img src="' + esc(url) + '" alt="图片">');
+        updateActiveState();
+      });
+    }
+    editor.addEventListener("keyup", updateActiveState);
+    editor.addEventListener("mouseup", updateActiveState);
+    editor.addEventListener("focus", updateActiveState);
+  }
+
+  ROUTES["message/push/create"] = {
+    render: function () {
+      if (state.editMessage) {
+        pushInitCreateScopeFromMessage(state.editMessage);
+      }
+      return (
+        pageHead(
+          state.editMessage ? "编辑消息" : "发布消息",
+          "",
+          '<div class="message-create-actions">' +
+            '<button class="btn btn--ghost" id="btn-message-cancel">取消</button>' +
+            '<button class="btn btn--ghost" id="btn-message-preview">预览</button>' +
+            '<button class="btn btn--ghost" id="btn-message-schedule">' + icon("clock") + "定时推送</button>" +
+            '<button class="btn btn--primary" id="btn-message-send">' + icon("check") + "立即推送</button>" +
+          "</div>",
+          pushEditScheduleText() ? "定时设定时间：" + pushEditScheduleText() : ""
+        ) +
+        pushCreateFormHtml()
+      );
+    },
+    after: function () {
+      var title = app.querySelector('[data-msg-field="title"]');
+      var count = app.querySelector("[data-title-count]");
+      if (title && count) {
+        title.addEventListener("input", function () {
+          count.textContent = String(title.value.length);
+        });
+      }
+      pushBindRichEditor();
+      pushBindScopePanel();
+      var addCategory = app.querySelector("[data-msg-category-add]");
+      if (addCategory) {
+        addCategory.addEventListener("click", pushOpenCategoryCreate);
+      }
+      var cancel = document.getElementById("btn-message-cancel");
+      if (cancel) {
+        cancel.addEventListener("click", pushBackToList);
+      }
+      var preview = document.getElementById("btn-message-preview");
+      if (preview) {
+        preview.addEventListener("click", pushOpenPreview);
+      }
+      var schedule = document.getElementById("btn-message-schedule");
+      if (schedule) {
+        schedule.addEventListener("click", pushOpenSchedule);
+      }
+      var send = document.getElementById("btn-message-send");
+      if (send) {
+        send.addEventListener("click", function () {
+          var payload = pushCreatePayload();
+          var err = pushValidatePayload(payload);
+          if (err) {
+            toast(err);
+            return;
+          }
+          payload.pushType = "即时推送";
+          pushSaveMessage(payload, "send");
+        });
+      }
+    }
+  };
+
   ROUTES["message/push"] = {
     render: function () {
       var route = "message/push";
-      var rows = D.messages;
-      var total = rows.length;
-      var cur = state.page[route] || 1;
+      var data = pushListData();
+      var f = data.f;
+      var rows = data.rows;
+      var total = data.total;
       var pageSize = fitPushRows();
+      var pages = Math.max(1, Math.ceil(total / pageSize));
+      var cur = Math.min(state.page[route] || 1, pages);
+      state.page[route] = cur;
       var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
       var html =
         pageHead(
           "推送管理",
           "站内信 / 邮箱消息的发布与发送记录",
-          '<button class="btn btn--primary" id="btn-push-create">' + icon("plus") + "发布消息</button>"
+          '<button class="btn btn--primary" id="btn-push-create">' + icon("plus") + "发送消息</button>"
         ) +
         filterBar(
           [
-            '<div class="filter-item"><label>消息分类</label><select class="select">' + selectOptions(["系统通知", "接口变更", "版本更新"], null) + "</select></div>",
-            '<div class="filter-item"><label>发送方式</label><select class="select">' + selectOptions(["站内信", "邮箱"], null) + "</select></div>",
-            '<div class="filter-item"><label>状态</label><select class="select">' + selectOptions(["已发送", "未发送"], null) + "</select></div>",
-            '<div class="filter-item"><label>推送类型</label><select class="select">' + selectOptions(["即时推送", "定时推送", "我的草稿"], null) + "</select></div>"
+            '<div class="search-input search-input--long">' + icon("search") + '<input class="input" data-push-f="keyword" placeholder="请输入消息标题/内容/操作人" value="' + esc(f.keyword || "") + '"></div>',
+            '<div class="filter-item"><label>最近修改时间</label><span class="date-range"><input class="input" data-push-f="updateStart" placeholder="开始日期" value="' + esc(f.updateStart || "") + '"><span class="dash">-</span><input class="input" data-push-f="updateEnd" placeholder="结束日期" value="' + esc(f.updateEnd || "") + '"></span></div>',
+            '<div class="filter-item"><label>发送时间</label><span class="date-range"><input class="input" data-push-f="sendStart" placeholder="开始日期" value="' + esc(f.sendStart || "") + '"><span class="dash">-</span><input class="input" data-push-f="sendEnd" placeholder="结束日期" value="' + esc(f.sendEnd || "") + '"></span></div>'
           ],
-          '<div class="search-input">' + icon("search") + '<input class="input" placeholder="请输入消息标题/内容/操作人"></div>' +
-            '<button class="btn btn--primary">查询</button>'
+          ""
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap message-push-wrap"><table class="table message-push-table"><thead><tr>' +
-        "<th>消息分类</th><th>消息内容</th><th>推送类型</th><th>发送方式</th><th>状态</th><th>发送数量</th><th>已读</th><th>未读</th><th>操作人</th><th>最近修改时间</th><th>发送时间</th><th>操作</th></tr></thead><tbody>";
-      slice.forEach(function (m) {
-        html +=
-          "<tr><td>" + esc(m.category) + "</td>" +
-          pushMessageContentCell(m) +
-          "<td>" + tag(m.pushType) + "</td>" +
-          "<td>" + esc(m.method) + "</td>" +
-          "<td>" + tag(m.status) + "</td>" +
-          "<td>" + m.sendCount + "</td>" +
-          "<td>" + m.readCount + "</td>" +
-          "<td>" + m.unreadCount + "</td>" +
-          "<td>" + esc(m.operator) + "</td>" +
-          "<td>" + esc(m.updateTime) + "</td>" +
-          "<td>" + esc(m.sendTime) + "</td>" +
-          '<td><span class="link text-danger" data-del-msg="' + esc(m.title) + '">删除</span></td></tr>';
-      });
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap message-push-wrap"><table class="table table--standard-head message-push-table"><thead><tr>' +
+        pushFilterTh("category", "消息分类", pushMessageCategories(), f.category || "") +
+        "<th>消息内容</th>" +
+        pushFilterTh("pushType", "推送类型", ["即时推送", "定时推送"], f.pushType || "") +
+        pushFilterTh("method", "发送方式", ["站内信", "邮箱"], f.method, { multiple: true }) +
+        pushFilterTh("status", "状态", ["已发送", "未发送"], f.status || "") +
+        pushSortTh("sendCount", "发送数量") +
+        pushSortTh("readCount", "已读") +
+        pushSortTh("unreadCount", "未读") +
+        pushSortTh("updateTime", "最近修改时间") +
+        pushSortTh("sendTime", "发送时间") +
+        "<th>操作</th></tr></thead><tbody>";
+      if (!slice.length) {
+        html += '<tr><td colspan="11"><div class="table-empty">暂无数据</div></td></tr>';
+      } else {
+        slice.forEach(function (m) {
+          var canEdit = m.status === "未发送" && m.pushType === "定时推送";
+          var canView = m.status === "已发送";
+          var ops = '<div class="ops ops--icon">';
+          if (canEdit) {
+            ops += '<span class="link link--icon" data-edit-msg="' + esc(m.id) + '" title="编辑">' + icon("edit") + "</span>";
+          } else if (canView) {
+            ops += '<span class="link link--icon" data-view-msg="' + esc(m.id) + '" title="查看详情">' + icon("eye") + "</span>";
+          }
+          ops += '<span class="link link--icon text-danger" data-del-msg="' + esc(m.id) + '" title="删除">' + icon("trash") + "</span></div>";
+          html +=
+            "<tr><td>" + esc(m.category) + "</td>" +
+            pushMessageContentCell(m) +
+            '<td class="message-push-type-cell">' + pushTypeTag(m.pushType, m.scheduleAt || m.sendTime) + "</td>" +
+            "<td>" + esc(m.method) + "</td>" +
+            "<td>" + tag(m.status) + "</td>" +
+            "<td>" + pushCountText(m.sendCount) + "</td>" +
+            "<td>" + pushCountText(m.readCount) + "</td>" +
+            "<td>" + pushCountText(m.unreadCount) + "</td>" +
+            "<td>" + esc(m.updateTime) + "</td>" +
+            "<td>" + esc(m.sendTime) + "</td>" +
+            "<td>" + ops + "</td></tr>";
+        });
+      }
       html += "</tbody></table></div>";
       html += '<div class="pagination" id="page-push">' + pagination(route, total, pageSize) + "</div></div></div>";
       return html;
     },
     after: function (route) {
+      var pageSize = fitRows(155);
+      var f = state.filter[route] || (state.filter[route] = {});
+      app.querySelectorAll("[data-push-f]").forEach(function (el) {
+        var field = el.getAttribute("data-push-f");
+        if (field === "keyword") {
+          var commitKeyword = function (force) {
+            var kw = el.value.trim();
+            if (!force && kw === (f.keyword || "")) return;
+            f.keyword = kw;
+            state.page[route] = 1;
+            render();
+          };
+          el.addEventListener("blur", function (e) {
+            var next = e.relatedTarget;
+            if (next && next.closest && next.closest("button, .btn, .link, select, input, textarea, [role='button']")) {
+              var kw = el.value.trim();
+              if (kw !== (f.keyword || "")) f.keyword = kw;
+              return;
+            }
+            commitKeyword(false);
+          });
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitKeyword(true);
+            }
+          });
+          return;
+        }
+        var commitValue = function () {
+          var val = el.value;
+          if (field === "updateStart" || field === "updateEnd" || field === "sendStart" || field === "sendEnd") {
+            val = normalizeDateValue(val) || String(val || "").trim();
+          }
+          if (val === (f[field] || "")) return;
+          f[field] = val;
+          state.page[route] = 1;
+          render();
+        };
+        el.addEventListener("change", commitValue);
+        if (el.tagName === "INPUT") {
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitValue();
+            }
+          });
+        }
+      });
+      app.querySelectorAll("[data-push-sort]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var key = el.getAttribute("data-push-sort");
+          var s = pushSortState();
+          var dir = s.key === key ? ((s.dir || 0) % 3) + 1 : 1;
+          if (dir === 3) dir = 0;
+          state.pushSort = dir === 0 ? { key: null, dir: 0 } : { key: key, dir: dir };
+          state.page[route] = 1;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-push-thf]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (e.target && e.target.closest && e.target.closest(".thf-menu")) return;
+          var key = el.getAttribute("data-push-thf");
+          var menu = app.querySelector('[data-push-thf-menu="' + key + '"]');
+          var open = menu.classList.contains("show");
+          if (key !== "method") f.methodMenuOpen = false;
+          closeThfMenus(menu);
+          if (open) {
+            menu.classList.remove("show");
+            resetThfMenu(menu);
+            if (key === "method") f.methodMenuOpen = false;
+          } else {
+            positionThfMenu(el, menu);
+            if (key === "method") f.methodMenuOpen = true;
+          }
+        });
+      });
+      app.querySelectorAll("[data-push-thf-opt]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var menu = el.closest(".thf-menu");
+          var key = menu.getAttribute("data-push-thf-menu");
+          var value = el.getAttribute("data-push-thf-opt");
+          if (key === "method") {
+            var selected = pushMethodSelectedValues(f.method);
+            if (!value) {
+              selected = [];
+            } else if (selected.indexOf(value) >= 0) {
+              selected = selected.filter(function (v) {
+                return v !== value;
+              });
+            } else {
+              selected.push(value);
+            }
+            f.method = selected;
+            f.methodMenuOpen = true;
+          } else {
+            f[key] = value;
+            f.methodMenuOpen = false;
+          }
+          state.page[route] = 1;
+          render();
+        });
+      });
+      if (f.methodMenuOpen) {
+        var methodTrigger = app.querySelector('[data-push-thf="method"]');
+        var methodMenu = app.querySelector('[data-push-thf-menu="method"]');
+        if (methodTrigger && methodMenu) positionThfMenu(methodTrigger, methodMenu);
+      }
+      app.querySelectorAll("[data-edit-msg]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var id = el.getAttribute("data-edit-msg");
+          var msg = pushFindMessageById(id);
+          if (!msg) return;
+          state.editMessage = Object.assign({}, msg, {
+            targetUserIds: Array.isArray(msg.targetUserIds) ? msg.targetUserIds.slice() : []
+          });
+          pushInitCreateScopeFromMessage(state.editMessage);
+          currentRoute = "message/push/create";
+          syncRouteHash(currentRoute);
+          render();
+        });
+      });
+      app.querySelectorAll("[data-view-msg]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var id = el.getAttribute("data-view-msg");
+          var msg = pushFindMessageById(id);
+          if (!msg) return;
+          openMessageDetail(msg);
+        });
+      });
       app.querySelectorAll("[data-del-msg]").forEach(function (el) {
         el.addEventListener("click", function () {
-          var t = el.getAttribute("data-del-msg");
+          var id = el.getAttribute("data-del-msg");
+          var msg = pushFindMessageById(id);
+          if (!msg) return;
           var mask = openModal({
             title: "删除消息",
             size: "modal--sm",
-            body: "确定删除消息「" + esc(t) + "」吗？",
+            body: "确定删除消息「" + esc(msg.title) + "」吗？",
             footer:
               '<button class="btn btn--ghost" data-cancel>取消</button>' +
               '<button class="btn btn--danger" data-ok>删除</button>'
@@ -5387,7 +7648,7 @@ window.App = (function () {
           });
           mask.querySelector("[data-ok]").addEventListener("click", function () {
             D.messages = D.messages.filter(function (x) {
-              return x.title !== t;
+              return String(x.id) !== String(id);
             });
             closeModal(mask);
             toast("消息已删除");
@@ -5398,44 +7659,78 @@ window.App = (function () {
       var cb = document.getElementById("btn-push-create");
       if (cb) {
         cb.addEventListener("click", function () {
-          var mask = openModal({
-            title: "发布消息",
-            size: "modal--lg",
-            body:
-              '<div class="form-grid">' +
-              '<div class="form-item"><label><span class="req">*</span>消息分类</label><select class="select">' + selectOptions(["系统通知", "接口变更", "版本更新"], null) + "</select></div>" +
-              '<div class="form-item"><label><span class="req">*</span>推送类型</label><select class="select">' + selectOptions(["即时推送", "定时推送"], null) + "</select></div>" +
-              '<div class="form-item--full"><label><span class="req">*</span>消息标题</label><input class="input" placeholder="请输入消息标题"></div>' +
-              '<div class="form-item--full"><label><span class="req">*</span>消息内容</label><textarea class="textarea" placeholder="请输入消息内容"></textarea></div>' +
-              '<div class="form-item"><label>发送方式</label><select class="select">' + selectOptions(["站内信", "邮箱", "站内信，邮箱"], null) + "</select></div>" +
-              '<div class="form-item"><label>发送时间</label><input class="input" placeholder="2026-08-06 16:00:00"></div>' +
-              "</div>",
-            footer:
-              '<button class="btn btn--ghost" data-cancel>取消</button>' +
-              '<button class="btn btn--primary" data-save>发布</button>'
-          });
-          mask.querySelector("[data-cancel]").addEventListener("click", function () {
-            closeModal(mask);
-          });
-          mask.querySelector("[data-save]").addEventListener("click", function () {
-            closeModal(mask);
-            toast("消息发布成功");
-            render();
-          });
+          state.editMessage = null;
+          state.messageCreateScope = null;
+          currentRoute = "message/push/create";
+          syncRouteHash(currentRoute);
+          render();
         });
       }
-      bindPagination(app.querySelector("#page-push"), route, D.messages.length, fitPushRows());
+      bindPagination(app.querySelector("#page-push"), route, pushListData().total, fitPushRows());
     }
   };
 
   /* ---- 短信管理 ---- */
+  ROUTES["message/sms/create"] = {
+    render: function () {
+      return (
+        pageHead(
+          state.editSmsMessage ? "编辑短信" : "新建短信",
+          "",
+          '<div class="message-create-actions">' +
+            '<button class="btn btn--ghost" id="btn-sms-cancel">取消</button>' +
+            '<button class="btn btn--ghost" id="btn-sms-preview">预览</button>' +
+            '<button class="btn btn--ghost" id="btn-sms-schedule">' + icon("clock") + "定时推送</button>" +
+            '<button class="btn btn--primary" id="btn-sms-send">' + icon("check") + "立即推送</button>" +
+          "</div>",
+          smsEditScheduleText() ? "定时设定时间：" + smsEditScheduleText() : ""
+        ) +
+        smsCreateFormHtml()
+      );
+    },
+    after: function () {
+      pushBindScopePanel();
+      smsBindTemplateInputs(app);
+      var templateSelect = app.querySelector("[data-sms-template]");
+      if (templateSelect) {
+        templateSelect.addEventListener("change", function () {
+          var oldValues = smsCollectTemplateVars(app);
+          state.smsCreateTemplateName = templateSelect.value;
+          smsRenderTemplateEditor(oldValues);
+        });
+      }
+      var cancel = document.getElementById("btn-sms-cancel");
+      if (cancel) cancel.addEventListener("click", smsBackToList);
+      var preview = document.getElementById("btn-sms-preview");
+      if (preview) preview.addEventListener("click", smsOpenPreview);
+      var schedule = document.getElementById("btn-sms-schedule");
+      if (schedule) schedule.addEventListener("click", smsOpenSchedule);
+      var send = document.getElementById("btn-sms-send");
+      if (send) {
+        send.addEventListener("click", function () {
+          var payload = smsCreatePayload();
+          var err = smsValidatePayload(payload);
+          if (err) {
+            toast(err);
+            return;
+          }
+          smsSaveMessage(payload, "send");
+        });
+      }
+    }
+  };
+
   ROUTES["message/sms"] = {
     render: function () {
       var route = "message/sms";
-      var rows = D.sms;
-      var total = rows.length;
-      var cur = state.page[route] || 1;
       var pageSize = fitRows(155);
+      var data = smsListData();
+      var f = data.f;
+      var rows = data.rows;
+      var total = data.total;
+      var pages = Math.max(1, Math.ceil(total / pageSize));
+      var cur = Math.min(state.page[route] || 1, pages);
+      state.page[route] = cur;
       var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
       var html =
         pageHead(
@@ -5445,58 +7740,186 @@ window.App = (function () {
         ) +
         filterBar(
           [
-            '<div class="filter-item"><label>推送类型</label><select class="select">' + selectOptions(["即时推送", "定时推送"], null) + "</select></div>",
-            '<div class="filter-item"><label>状态</label><select class="select">' + selectOptions(["已发送", "未发送"], null) + "</select></div>"
+            '<div class="search-input search-input--long">' + icon("search") + '<input class="input" data-sms-f="keyword" placeholder="请输入短信内容/操作人" value="' + esc(f.keyword || "") + '"></div>',
+            '<div class="filter-item"><label>最近修改时间</label><span class="date-range"><input class="input" data-sms-f="updateStart" placeholder="开始日期" value="' + esc(f.updateStart || "") + '"><span class="dash">-</span><input class="input" data-sms-f="updateEnd" placeholder="结束日期" value="' + esc(f.updateEnd || "") + '"></span></div>',
+            '<div class="filter-item"><label>发送时间</label><span class="date-range"><input class="input" data-sms-f="sendStart" placeholder="开始日期" value="' + esc(f.sendStart || "") + '"><span class="dash">-</span><input class="input" data-sms-f="sendEnd" placeholder="结束日期" value="' + esc(f.sendEnd || "") + '"></span></div>'
           ],
-          '<div class="search-input">' + icon("search") + '<input class="input" placeholder="请输入短信内容/操作人"></div>' +
-            '<button class="btn btn--primary">查询</button>'
+          ""
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
-        "<th>短信内容</th><th>推送类型</th><th>状态</th><th>发送数量</th><th>操作人</th><th>最近修改时间</th><th>发送时间</th><th>操作</th></tr></thead><tbody>";
-      slice.forEach(function (m) {
-        html +=
-          "<tr><td style='max-width:420px;white-space:normal'>" + esc(m.content) + "</td>" +
-          "<td>" + tag(m.pushType) + "</td>" +
-          "<td>" + tag(m.status) + "</td>" +
-          "<td>" + m.sendCount + "</td>" +
-          "<td>" + esc(m.operator) + "</td>" +
-          "<td>" + esc(m.updateTime) + "</td>" +
-          "<td>" + esc(m.sendTime) + "</td>" +
-          '<td><span class="link text-danger">删除</span></td></tr>';
-      });
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap message-sms-wrap"><table class="table table--standard-head message-sms-table"><thead><tr>' +
+        smsFilterTh("templateName", "短信模板", smsTemplateNames(), f.templateName || "") +
+        "<th>短信内容</th>" +
+        smsFilterTh("pushType", "推送类型", ["即时推送", "定时推送"], f.pushType || "") +
+        smsFilterTh("status", "状态", ["已发送", "未发送"], f.status || "") +
+        smsSortTh("sendCount", "发送数量") +
+        smsSortTh("updateTime", "最近修改时间") +
+        smsSortTh("sendTime", "发送时间") +
+        "<th>操作</th></tr></thead><tbody>";
+      if (!slice.length) {
+        html += '<tr><td colspan="8"><div class="table-empty">暂无数据</div></td></tr>';
+      } else {
+        slice.forEach(function (m) {
+          var canEdit = m.status === "未发送" && m.pushType === "定时推送";
+          var canView = m.status === "已发送";
+          var ops = '<div class="ops ops--icon">';
+          if (canEdit) {
+            ops += '<span class="link link--icon" data-edit-sms="' + esc(m.id) + '" title="编辑">' + icon("edit") + "</span>";
+          } else if (canView) {
+            ops += '<span class="link link--icon" data-view-sms="' + esc(m.id) + '" title="查看详情">' + icon("eye") + "</span>";
+          }
+          ops += '<span class="link link--icon text-danger" data-del-sms="' + esc(m.id) + '" title="删除">' + icon("trash") + "</span></div>";
+          html +=
+            "<tr>" +
+            "<td>" + esc(m.templateName || "-") + "</td>" +
+            smsMessageContentCell(m) +
+            "<td>" + pushTypePlainTag(m.pushType) + "</td>" +
+            "<td>" + tag(m.status) + "</td>" +
+            "<td>" + esc(pushCountText(m.sendCount)) + "</td>" +
+            "<td>" + esc(m.updateTime || "-") + "</td>" +
+            "<td>" + esc(m.sendTime || "-") + "</td>" +
+            "<td>" + ops + "</td></tr>";
+        });
+      }
       html += "</tbody></table></div>";
       html += '<div class="pagination" id="page-sms">' + pagination(route, total, pageSize) + "</div></div></div>";
       return html;
     },
     after: function (route) {
-      var cb = document.getElementById("btn-sms-create");
-      if (cb) {
-        cb.addEventListener("click", function () {
+      var f = state.filter[route] || (state.filter[route] = {});
+      app.querySelectorAll("[data-sms-f]").forEach(function (el) {
+        var field = el.getAttribute("data-sms-f");
+        if (field === "keyword") {
+          var commitKeyword = function (force) {
+            var kw = el.value.trim();
+            if (!force && kw === (f.keyword || "")) return;
+            f.keyword = kw;
+            state.page[route] = 1;
+            render();
+          };
+          el.addEventListener("blur", function (e) {
+            var next = e.relatedTarget;
+            if (next && next.closest && next.closest("button, .btn, .link, select, input, textarea, [role='button']")) {
+              var kw = el.value.trim();
+              if (kw !== (f.keyword || "")) f.keyword = kw;
+              return;
+            }
+            commitKeyword(false);
+          });
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitKeyword(true);
+            }
+          });
+          return;
+        }
+        var commitValue = function () {
+          var val = el.value;
+          if (field === "updateStart" || field === "updateEnd" || field === "sendStart" || field === "sendEnd") {
+            val = normalizeDateValue(val) || String(val || "").trim();
+          }
+          if (val === (f[field] || "")) return;
+          f[field] = val;
+          state.page[route] = 1;
+          render();
+        };
+        el.addEventListener("change", commitValue);
+        if (el.tagName === "INPUT") {
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitValue();
+            }
+          });
+        }
+      });
+      app.querySelectorAll("[data-sms-sort]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var key = el.getAttribute("data-sms-sort");
+          var s = smsSortState();
+          var dir = s.key === key ? ((s.dir || 0) % 3) + 1 : 1;
+          if (dir === 3) dir = 0;
+          state.smsSort = dir === 0 ? { key: null, dir: 0 } : { key: key, dir: dir };
+          state.page[route] = 1;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-sms-thf]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (e.target && e.target.closest && e.target.closest(".thf-menu")) return;
+          var key = el.getAttribute("data-sms-thf");
+          var menu = app.querySelector('[data-sms-thf-menu="' + key + '"]');
+          if (!menu) return;
+          var open = menu.classList.contains("show");
+          closeThfMenus(menu);
+          if (open) {
+            menu.classList.remove("show");
+            resetThfMenu(menu);
+          } else {
+            positionThfMenu(el, menu);
+          }
+        });
+      });
+      app.querySelectorAll("[data-sms-thf-opt]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var menu = el.closest(".thf-menu");
+          var key = menu ? menu.getAttribute("data-sms-thf-menu") : "";
+          if (!key) return;
+          f[key] = el.getAttribute("data-sms-thf-opt") || "";
+          state.page[route] = 1;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-edit-sms]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var msg = smsFindMessageById(el.getAttribute("data-edit-sms"));
+          if (!msg) return;
+          smsOpenEditor(msg);
+        });
+      });
+      app.querySelectorAll("[data-view-sms]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var msg = smsFindMessageById(el.getAttribute("data-view-sms"));
+          if (!msg) return;
+          smsOpenDetail(msg);
+        });
+      });
+      app.querySelectorAll("[data-del-sms]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var id = el.getAttribute("data-del-sms");
+          var msg = smsFindMessageById(id);
+          if (!msg) return;
           var mask = openModal({
-            title: "新建短信",
-            size: "modal--lg",
-            body:
-              '<div class="form-grid">' +
-              '<div class="form-item"><label><span class="req">*</span>推送类型</label><select class="select">' + selectOptions(["即时推送", "定时推送"], null) + "</select></div>" +
-              '<div class="form-item"><label>发送时间</label><input class="input" placeholder="2026-08-06 16:00:00"></div>' +
-              '<div class="form-item--full"><label><span class="req">*</span>短信内容</label><textarea class="textarea" style="min-height:120px" placeholder="请输入短信内容"></textarea></div>' +
-              '<div class="form-item--full"><div class="hint">注意：短信内容需包含【五度易链API开放平台】签名，单条不超过 70 个字符。</div></div>' +
-              "</div>",
+            title: "删除短信",
+            size: "modal--sm",
+            body: "确定删除短信吗？",
             footer:
               '<button class="btn btn--ghost" data-cancel>取消</button>' +
-              '<button class="btn btn--primary" data-save>发送</button>'
+              '<button class="btn btn--danger" data-ok>删除</button>'
           });
           mask.querySelector("[data-cancel]").addEventListener("click", function () {
             closeModal(mask);
           });
-          mask.querySelector("[data-save]").addEventListener("click", function () {
+          mask.querySelector("[data-ok]").addEventListener("click", function () {
+            D.sms = D.sms.filter(function (x) {
+              return String(x.id) !== String(id);
+            });
             closeModal(mask);
-            toast("短信发送成功");
+            toast("短信已删除");
             render();
           });
         });
+      });
+      var cb = document.getElementById("btn-sms-create");
+      if (cb) {
+        cb.addEventListener("click", function () {
+          smsOpenEditor(null);
+        });
       }
-      bindPagination(app.querySelector("#page-sms"), route, D.sms.length, fitRows(155));
+      bindPagination(app.querySelector("#page-sms"), route, smsListData().total, fitRows(155));
     }
   };
 
@@ -5504,54 +7927,65 @@ window.App = (function () {
   ROUTES["order/list"] = {
     render: function () {
       var route = "order/list";
-      var rows = D.orders;
-      var total = rows.length;
-      var cur = state.page[route] || 1;
       var pageSize = fitRows(230);
+      var data = orderMainListData();
+      var rows = data.rows;
+      var total = data.total;
+      var pages = Math.max(1, Math.ceil(total / pageSize));
+      var cur = Math.min(state.page[route] || 1, pages);
+      state.page[route] = cur;
       var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
       var html =
         pageHead("订单管理", "订单、支付与发票状态查询") +
-        '<div class="card"><div class="summary-strip">' +
-        '<div class="s-item"><div class="k">订单金额</div><div class="v">396,031,714.74 元</div></div>' +
-        '<div class="s-item"><div class="k">实付金额</div><div class="v">14,010,841.21 元</div></div>' +
-        '<div class="s-item"><div class="k">今日订单</div><div class="v">18 笔</div></div>' +
-        '<div class="s-item"><div class="k">待处理退款</div><div class="v">2 笔</div></div>' +
-        "</div></div>" +
         filterBar(
           [
-            '<div class="filter-item"><label>订单类型</label><select class="select">' + selectOptions(["余额充值", "接口套餐", "包年套餐"], null) + "</select></div>",
-            '<div class="filter-item"><label>支付方式</label><select class="select">' + selectOptions(["微信支付", "微信转账", "对公转账", "支付宝"], null) + "</select></div>",
-            '<div class="filter-item"><label>支付状态</label><select class="select">' + selectOptions(["已支付", "待支付", "交易关闭", "退款中", "已退款"], null) + "</select></div>",
-            '<div class="filter-item"><label>发票状态</label><select class="select">' + selectOptions(["未申请", "申请中", "已开票"], null) + "</select></div>",
-            '<div class="filter-item"><label>订单时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>'
+            '<div class="search-input search-input--long">' + icon("search") + '<input class="input" placeholder="请输入订单编号/经办人/用户ID/手机号"></div>',
+            '<div class="filter-item"><label>订单时间</label><span class="date-range"><input class="input" data-order-main-f="timeStart" placeholder="开始日期" value="' + esc(data.f.timeStart || "") + '"><span class="dash">-</span><input class="input" data-order-main-f="timeEnd" placeholder="结束日期" value="' + esc(data.f.timeEnd || "") + '"></span></div>'
           ],
-          '<div class="search-input">' + icon("search") + '<input class="input" placeholder="请输入订单编号/经办人/用户ID/手机号"></div>' +
-            '<button class="btn btn--primary">查询</button>' +
-            '<button class="btn btn--ghost">' + icon("download") + "导出</button>"
+          orderMainSummaryHtml(rows) + '<button class="btn btn--primary" id="btn-order-export">' + icon("download") + "导出</button>"
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
-        "<th>订单编号</th><th>用户ID</th><th>账号/手机号</th><th>经办人</th><th>订单类型</th><th>订单金额(元)</th><th>实付金额(元)</th><th>订单时间</th><th>支付方式</th><th>支付状态</th><th>开通类型</th><th>发票状态</th><th>操作</th></tr></thead><tbody>";
-      slice.forEach(function (o) {
-        html +=
-          "<tr><td class='cell-main' style='font-variant-numeric:tabular-nums'>" + o.no + "</td>" +
-          "<td>" + o.userId + "</td>" +
-          "<td>" + esc(o.account) + "</td>" +
-          "<td>" + esc(o.handler) + "</td>" +
-          "<td>" + esc(o.type) + "</td>" +
-          '<td class="money">' + money(o.amount) + "</td>" +
-          '<td class="money">' + money(o.paidAmount) + "</td>" +
-          "<td>" + esc(o.time) + "</td>" +
-          "<td>" + esc(o.payMethod) + "</td>" +
-          "<td>" + tag(o.status) + "</td>" +
-          "<td>" + tag(o.openType) + "</td>" +
-          "<td>" + tag(o.invoice) + "</td>" +
-          '<td><span class="link" data-order-detail="' + esc(o.no) + '">详情</span></td></tr>';
-      });
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table table--standard-head order-main-table"><thead><tr>' +
+        orderMainTheadHtml(route) +
+        "</tr></thead><tbody>";
+      if (!slice.length) {
+        html += '<tr><td colspan="13"><div class="table-empty">暂无数据</div></td></tr>';
+      } else {
+        slice.forEach(function (o) {
+          html +=
+            "<tr><td class='cell-main' style='font-variant-numeric:tabular-nums'>" + o.no + "</td>" +
+            "<td>" + o.userId + "</td>" +
+            "<td>" + esc(o.account) + "</td>" +
+            "<td>" + esc(o.handler) + "</td>" +
+            "<td>" + esc(o.type) + "</td>" +
+            '<td class="money">' + money(o.amount) + "</td>" +
+            '<td class="money">' + money(o.paidAmount) + "</td>" +
+            "<td>" + esc(o.time) + "</td>" +
+            "<td>" + esc(o.payMethod) + "</td>" +
+            "<td>" + tag(o.status) + "</td>" +
+            "<td>" + tag(o.openType) + "</td>" +
+            '<td class="order-invoice-status-td">' + orderInvoiceCellHtml(o) + "</td>" +
+            '<td><span class="link" data-order-detail="' + esc(o.no) + '">详情</span></td></tr>';
+        });
+      }
       html += "</tbody></table></div>";
       html += '<div class="pagination" id="page-order">' + pagination(route, total, pageSize) + "</div></div></div>";
       return html;
     },
     after: function (route) {
+      bindMainOrderHeader(route);
+      var f = state.filter[route] || (state.filter[route] = {});
+      app.querySelectorAll("[data-order-main-f]").forEach(function (el) {
+        var field = el.getAttribute("data-order-main-f");
+        var commitValue = function () {
+          var val = normalizeDateValue(el.value) || String(el.value || "").trim();
+          if (val === (f[field] || "")) return;
+          f[field] = val;
+          state.page[route] = 1;
+          render();
+        };
+        el.addEventListener("change", commitValue);
+        el.addEventListener("input", commitValue);
+      });
       app.querySelectorAll("[data-order-detail]").forEach(function (el) {
         el.addEventListener("click", function () {
           var o = D.orders.find(function (x) {
@@ -5560,53 +7994,603 @@ window.App = (function () {
           if (o) openOrderDetail(o);
         });
       });
-      bindPagination(app.querySelector("#page-order"), route, D.orders.length, fitRows(230));
+      app.querySelectorAll("[data-order-invoice-upload]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var o = D.orders.find(function (x) {
+            return x.no === el.getAttribute("data-order-invoice-upload");
+          });
+          if (o) openInvoiceUpload(o, null, render);
+        });
+      });
+      app.querySelectorAll("[data-order-invoice-view]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var o = D.orders.find(function (x) {
+            return x.no === el.getAttribute("data-order-invoice-view");
+          });
+          if (o) openInvoiceView(o);
+        });
+      });
+      var ex = document.getElementById("btn-order-export");
+      if (ex) {
+        ex.addEventListener("click", function () {
+          toast("导出任务已创建，请稍后下载");
+        });
+      }
+      bindPagination(app.querySelector("#page-order"), route, orderMainListData().total, fitRows(230));
     }
   };
 
-  function openOrderDetail(o) {
+  function orderDetailValue(value) {
+    return esc(value == null || value === "" ? "-" : value);
+  }
+
+  function orderDetailCountText(value) {
+    if (value == null || value === "" || value === "-") return "-";
+    return numVal(value) + " 次";
+  }
+
+  function orderDetailAmountText(value, highlight) {
+    return '<span class="' + (highlight ? "order-detail-money order-detail-money--highlight" : "order-detail-money") + '">￥' + esc(money(value)) + "</span>";
+  }
+
+  function orderDetailField(label, valueHtml) {
+    return '<div class="desc-item"><div class="k">' + esc(label) + '</div><div class="v">' + valueHtml + "</div></div>";
+  }
+
+  function orderDetailSection(title, fields, extraClass) {
+    return (
+      '<section class="user-detail-card order-detail-card ' + (extraClass || "") + '">' +
+      '<div class="user-detail-card-head"><div class="user-detail-title">' + esc(title) + "</div></div>" +
+      '<div class="desc-grid order-detail-desc-grid">' +
+      fields.join("") +
+      "</div></section>"
+    );
+  }
+
+  function orderDetailApiByName(name) {
+    return D.apis.find(function (api) {
+      return api.name === name;
+    }) || null;
+  }
+
+  function orderDetailDiscount(o) {
+    var amount = parseFloat(o.amount) || 0;
+    var paid = parseFloat(o.paidAmount) || 0;
+    return Math.max(0, amount - paid);
+  }
+
+  function orderDetailPayTime(o) {
+    return o.payTime || (o.status === "已支付" ? o.time : "-");
+  }
+
+  function orderDetailPriceText(api) {
+    if (!api) return "-";
+    return "￥" + money(api.price) + "/次";
+  }
+
+  function orderDetailPackagePrice(api) {
+    if (!api) return "-";
+    if (api.priceItems && api.priceItems.length) {
+      var sorted = api.priceItems.slice().sort(function (a, b) {
+        var diff = apiPriceAmountValue(a) - apiPriceAmountValue(b);
+        if (diff === 0) diff = apiPriceCountValue(a) - apiPriceCountValue(b);
+        return diff;
+      });
+      var pkg = sorted[0];
+      return "￥" + money(pkg.amount) + " / " + numVal(pkg.count) + "次";
+    }
+    return orderDetailPriceText(api);
+  }
+
+  function orderDetailInterfaceFee(api, o) {
+    if (!api) return "-";
+    var price = parseFloat(api.price);
+    var count = parseFloat(o.openCount);
+    if (!isNaN(price) && !isNaN(count)) return "￥" + money(price * count);
+    return orderDetailPackagePrice(api);
+  }
+
+  function orderDetailYearPackagePrice(o) {
+    return "￥" + money(o.amount) + " / " + numVal(o.openCount) + "次";
+  }
+
+  function orderDetailYearFee(o) {
+    return "￥" + money(o.amount);
+  }
+
+  function orderDetailInterfaceNameCell(name, o) {
+    var api = orderDetailApiByName(name);
+    return (
+      '<div class="order-detail-interface-main">' +
+      '<div class="order-detail-interface-name">' + esc(name) + "</div>" +
+      '<div class="order-detail-interface-meta">接口价格：' + esc(orderDetailPriceText(api)) + "</div>" +
+      '<div class="order-detail-interface-meta">套餐购买额度：' + esc(orderDetailCountText(o.openCount)) + "</div>" +
+      "</div>"
+    );
+  }
+
+  function orderDetailInterfaceSection(o) {
+    if (o.type !== "接口套餐" && o.type !== "包年套餐") return "";
+    var rows = "";
+    if (o.type === "包年套餐") {
+      rows =
+        "<tr>" +
+        '<td><div class="order-detail-interface-main">' +
+        '<div class="order-detail-interface-name">包年套餐</div>' +
+        '<div class="order-detail-interface-meta">接口价格：' + esc(orderDetailYearPackagePrice(o)) + "</div>" +
+        '<div class="order-detail-interface-meta">套餐购买额度：' + esc(orderDetailCountText(o.openCount)) + "</div>" +
+        "</div></td>" +
+        '<td class="order-detail-fee-cell">' + esc(orderDetailYearFee(o)) + "</td>" +
+        "</tr>";
+    } else {
+      var interfaces = o.interfaces && o.interfaces.length ? o.interfaces : [];
+      rows = interfaces.length
+        ? interfaces
+            .map(function (name) {
+              var api = orderDetailApiByName(name);
+              return (
+                "<tr>" +
+                "<td>" + orderDetailInterfaceNameCell(name, o) + "</td>" +
+                '<td class="order-detail-fee-cell">' + esc(orderDetailInterfaceFee(api, o)) + "</td>" +
+                "</tr>"
+              );
+            })
+            .join("")
+        : '<tr><td colspan="2"><div class="table-empty">暂无接口数据</div></td></tr>';
+    }
+    return (
+      '<section class="user-detail-card order-detail-card order-detail-interface-card">' +
+      '<div class="user-detail-card-head"><div class="user-detail-title">接口详情</div></div>' +
+      '<div class="order-detail-table-wrap">' +
+      '<table class="table table--standard-head order-detail-interface-table"><thead><tr>' +
+      "<th>接口名称</th><th>资费</th>" +
+      "</tr></thead><tbody>" +
+      rows +
+      "</tbody></table></div></section>"
+    );
+  }
+
+  function orderInvoiceCellHtml(o) {
+    var invoice = orderInvoice(o);
+    var action = "";
+    if (invoice === "申请中") {
+      action =
+        '<button type="button" class="order-invoice-action" data-order-invoice-upload="' + esc(o.no) + '" title="上传发票" aria-label="上传发票">' +
+        icon("upload") +
+        "</button>";
+    } else if (invoice === "已开票") {
+      action =
+        '<button type="button" class="order-invoice-action" data-order-invoice-view="' + esc(o.no) + '" title="查看发票" aria-label="查看发票">' +
+        icon("eye") +
+        "</button>";
+    }
+    return '<span class="order-invoice-status-cell">' + tag(invoice) + action + "</span>";
+  }
+
+  function orderInvoiceUser(o) {
+    return (
+      D.users.find(function (u) {
+        return String(u.id) === String(o.userId);
+      }) || {}
+    );
+  }
+
+  function orderInvoiceAmount(o) {
+    var paid = parseFloat(o.paidAmount);
+    var amount = parseFloat(o.amount);
+    if (!isNaN(paid) && paid > 0) return paid;
+    if (!isNaN(amount)) return amount;
+    return 0;
+  }
+
+  function orderInvoiceApplyInfo(o) {
+    var u = orderInvoiceUser(o);
+    return {
+      type: o.invoiceType || "普通发票",
+      company: o.invoiceCompany || u.customer || "北京笃威尔数字技术有限公司",
+      taxNo: o.invoiceTaxNo || "91110108MA01QCT15H",
+      format: o.invoiceFormat || "PDF格式",
+      amount: orderInvoiceAmount(o),
+      address: o.invoiceAddress || "--",
+      phone: o.invoicePhone || "--",
+      bank: o.invoiceBank || "--",
+      bankNo: o.invoiceBankNo || "--",
+      remark: o.invoiceRemark || "--"
+    };
+  }
+
+  function orderInvoiceFileNames(o) {
+    if (Array.isArray(o.invoiceFileNames) && o.invoiceFileNames.length) return o.invoiceFileNames;
+    if (o.invoiceFileName) return [o.invoiceFileName];
+    return ["订单" + o.no + "-电子发票.pdf"];
+  }
+
+  function orderInvoiceInfoRow(label, valueHtml) {
+    return '<div class="order-invoice-info-row"><span>' + esc(label) + "：</span><b>" + valueHtml + "</b></div>";
+  }
+
+  function orderInvoiceOrderTable(o) {
+    return (
+      '<table class="table table--standard-head order-invoice-order-table"><thead><tr>' +
+      "<th>订单编号</th><th>购买套餐</th><th>实付金额</th>" +
+      "</tr></thead><tbody><tr>" +
+      "<td>" + esc(o.no) + "</td>" +
+      "<td>" + esc(o.type) + "</td>" +
+      '<td class="order-invoice-order-amount">￥' + esc(money(orderInvoiceAmount(o))) + "</td>" +
+      "</tr></tbody></table>"
+    );
+  }
+
+  function orderInvoiceAttachmentListHtml(o) {
+    return (
+      '<div class="order-invoice-attachment-list">' +
+      orderInvoiceFileNames(o)
+        .map(function (fileName, index) {
+          return (
+            '<div class="order-invoice-attachment-row">' +
+            '<span class="order-invoice-attachment-icon">' + icon("invoice") + "</span>" +
+            '<span class="order-invoice-attachment-name" title="' + esc(fileName) + '">' + esc(fileName) + "</span>" +
+            '<span class="order-invoice-attachment-actions">' +
+            '<button type="button" class="order-invoice-attachment-action" data-invoice-preview="' + index + '" title="预览" aria-label="预览发票">' + icon("eye") + "</button>" +
+            '<button type="button" class="order-invoice-attachment-action" data-invoice-download="' + index + '" title="下载" aria-label="下载发票">' + icon("download") + "</button>" +
+            "</span>" +
+            "</div>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function orderInvoiceApplicationHtml(o, mode) {
+    var info = orderInvoiceApplyInfo(o);
+    var issuedTime = o.invoiceTime || orderDetailPayTime(o) || o.time || "-";
+    return (
+      '<div class="order-invoice-layout">' +
+      (mode === "view" ? '<div class="order-invoice-issued-time">开票时间：' + esc(issuedTime) + "</div>" : "") +
+      '<section class="order-invoice-panel">' +
+      '<div class="order-invoice-section-title">发票申请信息</div>' +
+      '<div class="order-invoice-info-grid">' +
+      orderInvoiceInfoRow("发票类型", esc(info.type)) +
+      orderInvoiceInfoRow("公司名称", esc(info.company)) +
+      orderInvoiceInfoRow("纳税人识别号", esc(info.taxNo)) +
+      orderInvoiceInfoRow("发票格式", esc(info.format)) +
+      '<details class="order-invoice-extra-collapse">' +
+      '<summary><span>选填信息</span><em>地址、电话、备注等</em><i>' + icon("chevronDown") + "</i></summary>" +
+      '<div class="order-invoice-extra-grid">' +
+      orderInvoiceInfoRow("公司地址", esc(info.address)) +
+      orderInvoiceInfoRow("公司电话", esc(info.phone)) +
+      orderInvoiceInfoRow("开户行", esc(info.bank)) +
+      orderInvoiceInfoRow("开户行账号", esc(info.bankNo)) +
+      orderInvoiceInfoRow("备注", esc(info.remark)) +
+      "</div></details></div>" +
+      '<div class="order-invoice-amount-row"><span>开票金额：</span><b>￥' +
+      esc(money(info.amount)) +
+      '</b><em>共1张发票</em></div>' +
+      '<div class="order-invoice-table-wrap">' +
+      orderInvoiceOrderTable(o) +
+      "</div>" +
+      "</section>" +
+      (mode === "view"
+        ? '<section class="order-invoice-panel order-invoice-attachment-panel">' +
+          '<div class="order-invoice-section-title">发票附件</div>' +
+          orderInvoiceAttachmentListHtml(o) +
+          "</section>"
+        : '<section class="order-invoice-panel order-invoice-upload-panel">' +
+          '<div class="order-invoice-upload-head">' +
+          '<div class="order-invoice-section-title">附件回执</div>' +
+          '<button type="button" class="btn btn--sm order-invoice-add-btn" data-invoice-add-file>' + icon("plus") + "上传附件</button>" +
+          "</div>" +
+          '<div class="order-invoice-requirement">请按用户提交的发票信息开具，可上传发票及随票票据，附件支持 PDF、XML、OFD 格式。</div>' +
+          '<div class="order-invoice-upload-fields">' +
+          '<label class="order-invoice-upload-box">' +
+          '<input type="file" data-invoice-file accept=".pdf,.xml,.ofd" multiple hidden>' +
+          '<span class="order-invoice-upload-plus">' + icon("plus") + "</span>" +
+          '<span class="order-invoice-upload-text" data-invoice-file-name>点击添加，或拖拽至此处</span>' +
+          '<em>可上传多个文件，支持 PDF、XML、OFD 格式</em>' +
+          "</label>" +
+          '<div class="order-invoice-file-list" data-invoice-file-list></div>' +
+          "</div></section>") +
+      "</div>"
+    );
+  }
+
+  function updateOrderDetailAfterInvoiceUpload(detailMask) {
+    if (!detailMask) return;
+    var uploadBtn = detailMask.querySelector("[data-upload-invoice]");
+    if (uploadBtn && uploadBtn.parentNode) uploadBtn.parentNode.removeChild(uploadBtn);
+  }
+
+  function openInvoiceUpload(o, detailMask, onUploaded) {
+    var selectedFiles = [];
+    var allowedFileName = function (fileName) {
+      return /\.(pdf|xml|ofd)$/i.test(fileName || "");
+    };
     var mask = openModal({
-      title: "订单详情 · " + o.no,
-      size: "modal--lg",
-      body:
-        '<div class="steps">' +
-        '<div class="step done"><span class="circle">✓</span>提交订单</div>' +
-        '<div class="step-line"></div>' +
-        '<div class="step done"><span class="circle">✓</span>支付完成</div>' +
-        '<div class="step-line"></div>' +
-        '<div class="step current"><span class="circle">' + (o.status === "已支付" ? "✓" : "3") + "</span>开通到账</div>" +
-        "</div>" +
-        '<div class="desc-grid" style="border-top:1px solid var(--line)">' +
-        '<div class="desc-item"><div class="k">订单编号</div><div class="v" style="font-size:13px">' + o.no + "</div></div>" +
-        '<div class="desc-item"><div class="k">订单类型</div><div class="v">' + esc(o.type) + "</div></div>" +
-        '<div class="desc-item"><div class="k">订单金额</div><div class="v">' + money(o.amount) + " 元</div></div>" +
-        '<div class="desc-item"><div class="k">实付金额</div><div class="v">' + money(o.paidAmount) + " 元</div></div>" +
-        '<div class="desc-item"><div class="k">用户ID</div><div class="v">' + o.userId + "</div></div>" +
-        '<div class="desc-item"><div class="k">账号/手机号</div><div class="v">' + esc(o.account) + "</div></div>" +
-        '<div class="desc-item"><div class="k">经办人</div><div class="v">' + esc(o.handler) + "</div></div>" +
-        '<div class="desc-item"><div class="k">支付方式</div><div class="v">' + esc(o.payMethod) + "</div></div>" +
-        '<div class="desc-item"><div class="k">支付状态</div><div class="v">' + tag(o.status) + "</div></div>" +
-        '<div class="desc-item"><div class="k">开通类型</div><div class="v">' + tag(o.openType) + "</div></div>" +
-        '<div class="desc-item"><div class="k">订单时间</div><div class="v">' + esc(o.time) + "</div></div>" +
-        '<div class="desc-item"><div class="k">发票状态</div><div class="v">' + tag(o.invoice) + "</div></div>" +
-        "</div>" +
-        '<div class="card"><div class="card-head"><div class="card-title">开通明细</div></div>' +
-        '<div class="desc-grid" style="padding:16px">' +
-        '<div class="desc-item"><div class="k">订单有效期</div><div class="v">' + esc(o.validity) + "</div></div>" +
-        '<div class="desc-item"><div class="k">调用次数</div><div class="v">' + o.times.toLocaleString() + " 次</div></div>" +
-        '<div class="desc-item"><div class="k">套餐剩余</div><div class="v">' + numVal(o.remain) + (o.remain === "-" ? "" : " 次") + "</div></div>" +
-        '<div class="desc-item"><div class="k">订单状态</div><div class="v">' + (o.oStatus === "-" ? "-" : tag(o.oStatus)) + "</div></div>" +
-        "</div></div>",
+      title: "发票开具",
+      size: "modal--order-invoice",
+      bodyClass: "order-invoice-body",
+      body: orderInvoiceApplicationHtml(o, "upload"),
       footer:
-        '<button class="btn btn--ghost" data-cancel>关闭</button>' +
-        '<button class="btn btn--primary" data-invoice>申请开票</button>'
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-upload-invoice-ok>确认开票</button>'
     });
     mask.querySelector("[data-cancel]").addEventListener("click", function () {
       closeModal(mask);
     });
-    mask.querySelector("[data-invoice]").addEventListener("click", function () {
+    var updateSelectedFiles = function (files) {
+      var incoming = Array.prototype.slice.call(files || []);
+      var valid = incoming.filter(function (file) {
+        return allowedFileName(file.name || file);
+      });
+      if (incoming.length && valid.length !== incoming.length) toast("仅支持 PDF、XML、OFD 格式");
+      selectedFiles = selectedFiles.concat(valid);
+      var nameEl = mask.querySelector("[data-invoice-file-name]");
+      var listEl = mask.querySelector("[data-invoice-file-list]");
+      var panel = mask.querySelector(".order-invoice-upload-panel");
+      if (nameEl) nameEl.textContent = selectedFiles.length ? "已选择 " + selectedFiles.length + " 个文件" : "点击添加，或拖拽至此处";
+      if (panel) panel.classList.toggle("has-files", selectedFiles.length > 0);
+      if (listEl) {
+        listEl.innerHTML = selectedFiles
+          .map(function (file, index) {
+            var fileName = file.name || String(file);
+            return (
+              '<div class="order-invoice-file-row" title="' + esc(fileName) + '">' +
+              '<span class="order-invoice-file-row-icon">' + icon("invoice") + "</span>" +
+              '<span class="order-invoice-file-row-name">' + esc(fileName) + "</span>" +
+              '<button type="button" class="order-invoice-file-remove" data-invoice-file-remove="' + index + '" title="删除附件" aria-label="删除附件">' + icon("trash") + "</button>" +
+              "</div>"
+            );
+          })
+          .join("");
+      }
+      if (fileInput) fileInput.value = "";
+    };
+    var fileInput = mask.querySelector("[data-invoice-file]");
+    var uploadBox = mask.querySelector(".order-invoice-upload-box");
+    var addFileBtn = mask.querySelector("[data-invoice-add-file]");
+    if (fileInput) {
+      fileInput.addEventListener("change", function () {
+        updateSelectedFiles(fileInput.files);
+      });
+    }
+    if (addFileBtn) {
+      addFileBtn.addEventListener("click", function () {
+        if (fileInput) fileInput.click();
+      });
+    }
+    var fileList = mask.querySelector("[data-invoice-file-list]");
+    if (fileList) {
+      fileList.addEventListener("click", function (e) {
+        var btn = e.target.closest("[data-invoice-file-remove]");
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var index = parseInt(btn.getAttribute("data-invoice-file-remove"), 10);
+        if (isNaN(index)) return;
+        selectedFiles.splice(index, 1);
+        updateSelectedFiles([]);
+      });
+    }
+    if (uploadBox) {
+      ["dragenter", "dragover"].forEach(function (type) {
+        uploadBox.addEventListener(type, function (e) {
+          e.preventDefault();
+          uploadBox.classList.add("is-dragover");
+        });
+      });
+      ["dragleave", "drop"].forEach(function (type) {
+        uploadBox.addEventListener(type, function (e) {
+          e.preventDefault();
+          uploadBox.classList.remove("is-dragover");
+        });
+      });
+      uploadBox.addEventListener("drop", function (e) {
+        updateSelectedFiles(e.dataTransfer && e.dataTransfer.files);
+      });
+    }
+    mask.querySelector("[data-upload-invoice-ok]").addEventListener("click", function () {
+      var file = mask.querySelector("[data-invoice-file]");
+      if (!selectedFiles.length && file && file.files && file.files.length) updateSelectedFiles(file.files);
+      if (!selectedFiles.length) {
+        toast("请选择发票附件");
+        return;
+      }
+      var fileNames = selectedFiles.map(function (item) {
+        return item.name || String(item);
+      });
+      o.invoice = "已开票";
+      o.invoiceFileNames = fileNames;
+      o.invoiceFileName = fileNames[0];
+      o.invoiceTime = nowStr();
       closeModal(mask);
-      toast("已提交开票申请");
+      updateOrderDetailAfterInvoiceUpload(detailMask);
+      if (typeof onUploaded === "function") onUploaded(o);
+      toast("发票已上传");
+    });
+  }
+
+  function openInvoiceView(o) {
+    var mask = openModal({
+      title: "查看发票",
+      size: "modal--order-invoice",
+      bodyClass: "order-invoice-body",
+      body: orderInvoiceApplicationHtml(o, "view"),
+      footer: '<button class="btn btn--ghost" data-cancel>关闭</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelectorAll("[data-invoice-preview]").forEach(function (preview) {
+      preview.addEventListener("click", function () {
+        toast("发票预览已打开");
+      });
+    });
+    mask.querySelectorAll("[data-invoice-download]").forEach(function (download) {
+      download.addEventListener("click", function () {
+        toast("发票下载任务已创建");
+      });
+    });
+  }
+
+  function openOrderDetail(o) {
+    var summaryFields = [
+      orderDetailField("订单编号", orderDetailValue(o.no)),
+      orderDetailField("用户ID", orderDetailValue(o.userId)),
+      orderDetailField("账号/手机号", orderDetailValue(o.account)),
+      orderDetailField("订单类型", orderDetailValue(o.type)),
+      orderDetailField("订单时间", orderDetailValue(o.time)),
+      orderDetailField("支付时间", orderDetailValue(orderDetailPayTime(o))),
+      orderDetailField("支付方式", orderDetailValue(o.payMethod)),
+      orderDetailField("支付状态", tag(o.status))
+    ];
+    var payFields = [
+      orderDetailField("订单金额", orderDetailAmountText(o.amount)),
+      orderDetailField("优惠金额", orderDetailAmountText(orderDetailDiscount(o))),
+      orderDetailField("实付金额", orderDetailAmountText(o.paidAmount, true))
+    ];
+    var mask = openModal({
+      title: "订单详情 · " + o.no,
+      size: "modal--order-detail",
+      bodyClass: "order-detail-body",
+      body:
+        '<div class="order-detail-layout">' +
+        orderDetailSection("订单概要", summaryFields, "order-detail-card--summary") +
+        orderDetailSection("支付详情", payFields, "order-detail-card--payment") +
+        orderDetailInterfaceSection(o) +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>关闭</button>' +
+        (orderInvoice(o) === "申请中" ? '<button class="btn btn--primary" data-upload-invoice>' + icon("upload") + "上传发票</button>" : "")
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    var uploadBtn = mask.querySelector("[data-upload-invoice]");
+    if (uploadBtn) {
+      uploadBtn.addEventListener("click", function () {
+        openInvoiceUpload(o, mask, render);
+      });
+    }
+  }
+
+  function accountKey(a) {
+    return String(a && a.account != null ? a.account : "");
+  }
+
+  function accountSelectedMap() {
+    return state.accountSelected || (state.accountSelected = {});
+  }
+
+  function accountSelectedKeys() {
+    var selected = accountSelectedMap();
+    var alive = {};
+    D.accounts.forEach(function (a) {
+      alive[accountKey(a)] = true;
+    });
+    return Object.keys(selected).filter(function (key) {
+      if (!selected[key] || !alive[key]) {
+        delete selected[key];
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function accountSortValue(row, key) {
+    var a = row.item || row;
+    return String(a[key] == null || a[key] === "" ? "-" : a[key]);
+  }
+
+  function accountListData() {
+    var route = "admin/account";
+    var f = state.filter[route] || (state.filter[route] = {});
+    if (f.role && !D.roles.some(function (r) { return r.name === f.role; })) {
+      f.role = "";
+    }
+    var rows = D.accounts.map(function (a, index) {
+      return { item: a, index: index };
+    });
+    if (f.keyword) {
+      var kw = String(f.keyword).toLowerCase();
+      rows = rows.filter(function (row) {
+        var a = row.item;
+        return [a.account, a.name, a.phone].some(function (field) {
+          return String(field || "").toLowerCase().indexOf(kw) >= 0;
+        });
+      });
+    }
+    if (f.status) {
+      rows = rows.filter(function (row) {
+        return row.item.status === f.status;
+      });
+    }
+    if (f.role) {
+      rows = rows.filter(function (row) {
+        return row.item.role === f.role;
+      });
+    }
+    if (f.timeStart || f.timeEnd) {
+      rows = rows.filter(function (row) {
+        return pushDateInRange(row.item.time, f.timeStart, f.timeEnd);
+      });
+    }
+    var sort = state.orderSort[route] || {};
+    if (sort.key && sort.dir) {
+      var dir = sort.dir === 1 ? 1 : -1;
+      rows = rows.slice().sort(function (a, b) {
+        var av = accountSortValue(a, sort.key);
+        var bv = accountSortValue(b, sort.key);
+        var cmp = av.localeCompare(bv, "zh-CN");
+        return cmp * dir;
+      });
+    }
+    return { rows: rows, total: rows.length, f: f };
+  }
+
+  function accountBatchSetStatus(status) {
+    var keys = accountSelectedKeys();
+    if (!keys.length) return;
+    var selected = {};
+    keys.forEach(function (key) {
+      selected[key] = true;
+    });
+    D.accounts.forEach(function (a) {
+      if (selected[accountKey(a)]) a.status = status;
+    });
+    state.accountSelected = {};
+    toast("已" + (status === "正常" ? "启用" : "禁用") + keys.length + " 个账号");
+    render();
+  }
+
+  function accountBatchDelete() {
+    var keys = accountSelectedKeys();
+    if (!keys.length) return;
+    var mask = openModal({
+      title: "批量删除账号",
+      size: "modal--sm",
+      body: "确定删除已选的 " + keys.length + " 个账号吗？",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--danger" data-ok>删除</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      var selected = {};
+      keys.forEach(function (key) {
+        selected[key] = true;
+      });
+      for (var i = D.accounts.length - 1; i >= 0; i--) {
+        if (selected[accountKey(D.accounts[i])]) D.accounts.splice(i, 1);
+      }
+      state.accountSelected = {};
+      closeModal(mask);
+      toast("账号已删除");
+      render();
     });
   }
 
@@ -5614,11 +8598,30 @@ window.App = (function () {
   ROUTES["admin/account"] = {
     render: function () {
       var route = "admin/account";
-      var rows = D.accounts;
-      var total = rows.length;
+      var data = accountListData();
+      var rows = data.rows;
+      var total = data.total;
+      var f = data.f;
       var cur = state.page[route] || 1;
       var pageSize = fitRows(195);
+      var pages = Math.max(1, Math.ceil(total / pageSize));
+      if (cur > pages) {
+        cur = pages;
+        state.page[route] = cur;
+      }
       var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
+      var selected = accountSelectedMap();
+      var visibleKeys = slice.map(function (row) {
+        return accountKey(row.item);
+      });
+      var allVisibleSelected = !!visibleKeys.length && visibleKeys.every(function (key) {
+        return !!selected[key];
+      });
+      var someVisibleSelected = visibleKeys.some(function (key) {
+        return !!selected[key];
+      });
+      var selectedCount = accountSelectedKeys().length;
+      var batchDisabled = selectedCount ? "" : " disabled";
       var html =
         pageHead(
           "账号管理",
@@ -5627,32 +8630,43 @@ window.App = (function () {
         ) +
         filterBar(
           [
-            '<div class="filter-item"><label>状态</label><select class="select">' + selectOptions(["正常", "停用"], null) + "</select></div>",
-            '<div class="filter-item"><label>创建时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>'
+            '<div class="search-input search-input--long">' + icon("search") + '<input class="input" data-account-f="keyword" placeholder="输入管理员账号/手机号或名称" value="' + esc(f.keyword || "") + '"></div>',
+            '<div class="filter-item"><label>创建时间</label><span class="date-range"><input class="input" data-account-f="timeStart" placeholder="开始日期" value="' + esc(f.timeStart || "") + '"><span class="dash">-</span><input class="input" data-account-f="timeEnd" placeholder="结束日期" value="' + esc(f.timeEnd || "") + '"></span></div>'
           ],
-          '<div class="search-input">' + icon("search") + '<input class="input" placeholder="输入管理员账号/手机号或名称"></div>' +
-            '<button class="btn btn--primary">查询</button>'
+          '<div class="account-batch-actions">' +
+            '<button class="btn btn--sm btn--account-batch" data-account-batch="enable"' + batchDisabled + ">启用</button>" +
+            '<button class="btn btn--sm btn--account-batch" data-account-batch="disable"' + batchDisabled + ">禁用</button>" +
+            '<button class="btn btn--sm btn--account-batch btn--account-batch-danger" data-account-batch="delete"' + batchDisabled + ">删除</button>" +
+          "</div>"
         ) +
-        '<div class="card"><div class="toolbar"><div class="left">' +
-        '<button class="btn btn--sm" disabled>启用</button>' +
-        '<button class="btn btn--sm" disabled>禁用</button>' +
-        '<button class="btn btn--sm" disabled>删除</button>' +
-        "</div></div>" +
-        '<div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
-        "<th>账号</th><th>管理员姓名</th><th>绑定手机号</th><th>角色名称</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>";
-      slice.forEach(function (a, i) {
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table table--standard-head account-table"><thead><tr>' +
+        '<th class="account-check-col"><input type="checkbox" data-account-check-all data-account-check-some="' + (someVisibleSelected && !allVisibleSelected ? "1" : "") + '"' + (allVisibleSelected ? " checked" : "") + "></th>" +
+        "<th>管理员姓名</th><th>账号</th><th>绑定手机号</th>" +
+        orderThHtml(route, "role", "角色名称", optionItems(D.roles.map(function (r) { return r.name; })), { sort: false }) +
+        orderThHtml(route, "status", "状态", optionItems(["正常", "停用"]), { sort: false }) +
+        orderThHtml(route, "time", "创建时间", [], { filter: false }) +
+        "<th>操作</th></tr></thead><tbody>";
+      if (!slice.length) {
+        html += '<tr><td colspan="8"><div class="table-empty">暂无数据</div></td></tr>';
+      }
+      slice.forEach(function (row) {
+        var a = row.item;
+        var i = row.index;
+        var key = accountKey(a);
+        var checked = selected[key] ? " checked" : "";
         html +=
-          "<tr><td class='cell-main'>" + esc(a.account) + "</td>" +
-          "<td>" + esc(a.name) + "</td>" +
+          '<tr' + (checked ? ' class="is-selected"' : "") + '><td class="account-check-col"><input type="checkbox" data-account-check="' + esc(key) + '"' + checked + "></td>" +
+          "<td class='cell-main'>" + esc(a.name) + "</td>" +
+          "<td>" + esc(a.account) + "</td>" +
           "<td>" + esc(a.phone) + "</td>" +
           "<td>" + esc(a.role) + "</td>" +
           "<td>" + tag(a.status) + "</td>" +
           "<td>" + esc(a.time) + "</td>" +
-          '<td><div class="ops">' +
-          '<span class="link" data-edit-account="' + i + '">编辑</span>' +
-          '<span class="link">重置密码</span>' +
-          '<span class="link ' + (a.status === "正常" ? "text-danger" : "") + '" data-toggle-account="' + i + '">' + (a.status === "正常" ? "禁用" : "启用") + "</span>" +
-          '<span class="link text-danger" data-del-account="' + i + '">删除</span>' +
+          '<td><div class="ops ops--icon admin-ops">' +
+          '<span class="link link--icon" data-edit-account="' + i + '" title="编辑" aria-label="编辑">' + icon("edit") + "</span>" +
+          '<span class="link link--icon" data-reset-account="' + i + '" title="重置密码" aria-label="重置密码">' + icon("key") + "</span>" +
+          '<span class="link link--icon' + (a.status === "正常" ? " text-danger" : "") + '" data-toggle-account="' + i + '" title="' + (a.status === "正常" ? "禁用" : "启用") + '" aria-label="' + (a.status === "正常" ? "禁用" : "启用") + '">' + icon(a.status === "正常" ? "ban" : "check") + "</span>" +
+          '<span class="link link--icon text-danger" data-del-account="' + i + '" title="删除" aria-label="删除">' + icon("trash") + "</span>" +
           "</div></td></tr>";
       });
       html += "</tbody></table></div>";
@@ -5660,6 +8674,76 @@ window.App = (function () {
       return html;
     },
     after: function (route) {
+      var f = state.filter[route] || (state.filter[route] = {});
+      bindMainOrderHeader(route);
+      app.querySelectorAll("[data-account-f]").forEach(function (el) {
+        var field = el.getAttribute("data-account-f");
+        if (field === "keyword") {
+          var commitKeyword = function (force) {
+            var kw = el.value.trim();
+            if (!force && kw === (f.keyword || "")) return;
+            f.keyword = kw;
+            state.page[route] = 1;
+            render();
+          };
+          el.addEventListener("blur", function (e) {
+            var next = e.relatedTarget;
+            if (next && next.closest && next.closest("button, .btn, .link, select, input, textarea, [role='button']")) {
+              var kw = el.value.trim();
+              if (kw !== (f.keyword || "")) f.keyword = kw;
+              return;
+            }
+            commitKeyword(false);
+          });
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitKeyword(true);
+            }
+          });
+          return;
+        }
+        var commitDate = function () {
+          var val = normalizeDateValue(el.value) || String(el.value || "").trim();
+          if (val === (f[field] || "")) return;
+          f[field] = val;
+          state.page[route] = 1;
+          render();
+        };
+        el.addEventListener("input", commitDate);
+        el.addEventListener("change", commitDate);
+        el.addEventListener("blur", commitDate);
+      });
+      var all = app.querySelector("[data-account-check-all]");
+      if (all) {
+        all.indeterminate = all.getAttribute("data-account-check-some") === "1";
+        all.addEventListener("change", function () {
+          var selected = accountSelectedMap();
+          app.querySelectorAll("[data-account-check]").forEach(function (box) {
+            var key = box.getAttribute("data-account-check");
+            if (all.checked) selected[key] = true;
+            else delete selected[key];
+          });
+          render();
+        });
+      }
+      app.querySelectorAll("[data-account-check]").forEach(function (el) {
+        el.addEventListener("change", function () {
+          var key = el.getAttribute("data-account-check");
+          var selected = accountSelectedMap();
+          if (el.checked) selected[key] = true;
+          else delete selected[key];
+          render();
+        });
+      });
+      app.querySelectorAll("[data-account-batch]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var action = el.getAttribute("data-account-batch");
+          if (action === "enable") accountBatchSetStatus("正常");
+          if (action === "disable") accountBatchSetStatus("停用");
+          if (action === "delete") accountBatchDelete();
+        });
+      });
       app.querySelectorAll("[data-toggle-account]").forEach(function (el) {
         el.addEventListener("click", function () {
           var a = D.accounts[parseInt(el.getAttribute("data-toggle-account"), 10)];
@@ -5687,6 +8771,7 @@ window.App = (function () {
             closeModal(mask);
           });
           mask.querySelector("[data-ok]").addEventListener("click", function () {
+            delete accountSelectedMap()[accountKey(a)];
             D.accounts.splice(i, 1);
             closeModal(mask);
             toast("账号已删除");
@@ -5699,31 +8784,43 @@ window.App = (function () {
           openAccountModal(D.accounts[parseInt(el.getAttribute("data-edit-account"), 10)]);
         });
       });
+      app.querySelectorAll("[data-reset-account]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          openAccountPasswordModal(D.accounts[parseInt(el.getAttribute("data-reset-account"), 10)]);
+        });
+      });
       var add = document.getElementById("btn-add-account");
       if (add) {
         add.addEventListener("click", function () {
           openAccountModal(null);
         });
       }
-      bindPagination(app.querySelector("#page-account"), route, D.accounts.length, fitRows(195));
+      bindPagination(app.querySelector("#page-account"), route, accountListData().total, fitRows(195));
     }
   };
 
   function openAccountModal(account) {
+    var rows = account
+      ? '<div class="account-form-row account-form-row--static"><label>账号：</label><div class="account-static-value"><b>' + esc(account.account) + '</b><span>当前编辑账号</span></div></div>' +
+        '<div class="account-form-row"><label><span class="req">*</span>绑定手机号：</label><input class="input" value="' + esc(account.phone) + '" placeholder="请输入手机号"></div>' +
+        '<div class="account-form-row"><label><span class="req">*</span>管理员姓名：</label><input class="input" value="' + esc(account.name) + '" placeholder="请输入姓名"></div>'
+      : '<div class="account-form-row"><label><span class="req">*</span>绑定手机号：</label><input class="input" placeholder="请输入手机号"></div>' +
+        '<div class="account-form-row"><label><span class="req">*</span>账号：</label><input class="input" placeholder="请输入5~18位字母、数字或符号"></div>' +
+        '<div class="account-form-row"><label><span class="req">*</span>管理员姓名：</label><input class="input" placeholder="请输入姓名"></div>' +
+        '<div class="account-form-row"><label><span class="req">*</span>初始密码：</label><input class="input" type="password" placeholder="请输入6~18位字母、数字或符号"></div>';
     var mask = openModal({
       title: account ? "编辑账号" : "创建账号",
+      size: "modal--account",
+      bodyClass: "account-modal-body",
       body:
-        '<div class="form-grid">' +
-        '<div class="form-item"><label><span class="req">*</span>账号</label><input class="input" value="' + (account ? esc(account.account) : "") + '" placeholder="请输入登录账号"></div>' +
-        '<div class="form-item"><label><span class="req">*</span>管理员姓名</label><input class="input" value="' + (account ? esc(account.name) : "") + '" placeholder="请输入姓名"></div>' +
-        '<div class="form-item"><label><span class="req">*</span>绑定手机号</label><input class="input" value="' + (account ? esc(account.phone) : "") + '" placeholder="请输入手机号"></div>' +
-        '<div class="form-item"><label><span class="req">*</span>角色名称</label><select class="select">' + selectOptions(D.roles.map(function (r) { return r.name; }), account ? account.role : null) + "</select></div>" +
-        '<div class="form-item"><label>状态</label><div class="radio-group"><label class="radio"><input type="radio" name="acc-status" ' + (!account || account.status === "正常" ? "checked" : "") + ">正常</label><label class=\"radio\"><input type=\"radio\" name=\"acc-status\"" + (account && account.status === "停用" ? " checked" : "") + ">停用</label></div></div>" +
-        '<div class="form-item"><label>' + (account ? "重置密码" : "初始密码") + "</label><input class=\"input\" placeholder=\"" + (account ? "留空则不修改" : "请输入初始密码") + "\"></div>" +
+        '<div class="account-form">' +
+        rows +
+        '<div class="account-form-row"><label><span class="req">*</span>角色名称：</label><select class="select">' + selectOptions(D.roles.map(function (r) { return r.name; }), account ? account.role : "", "请选择角色") + "</select></div>" +
+        '<div class="account-form-row account-form-row--status"><label><span class="req">*</span>状态：</label><div class="radio-group account-status-radios"><label class="radio"><input type="radio" name="acc-status" ' + (!account || account.status === "正常" ? "checked" : "") + ">正常</label><label class=\"radio\"><input type=\"radio\" name=\"acc-status\"" + (account && account.status === "停用" ? " checked" : "") + ">停用</label></div></div>" +
         "</div>",
       footer:
-        '<button class="btn btn--ghost" data-cancel>取消</button>' +
-        '<button class="btn btn--primary" data-save>保存</button>'
+        '<button class="btn btn--modal-muted account-modal-btn" data-cancel>取消</button>' +
+        '<button class="btn btn--primary account-modal-btn" data-save>保存</button>'
     });
     mask.querySelector("[data-cancel]").addEventListener("click", function () {
       closeModal(mask);
@@ -5735,15 +8832,462 @@ window.App = (function () {
     });
   }
 
+  function openAccountPasswordModal(account) {
+    if (!account) return;
+    var mask = openModal({
+      title: "重置密码",
+      size: "modal--account-password",
+      bodyClass: "account-password-body",
+      body:
+        '<div class="account-password-form">' +
+        '<label><span class="req">*</span>新密码：</label>' +
+        '<input class="input" data-new-password type="password" placeholder="请输入6~18位字母、数字或符号">' +
+        "</div>",
+      footer:
+        '<button class="btn btn--modal-muted account-modal-btn" data-cancel>取消</button>' +
+        '<button class="btn btn--primary account-modal-btn" data-save>保存</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-save]").addEventListener("click", function () {
+      var input = mask.querySelector("[data-new-password]");
+      var pwd = input ? input.value.trim() : "";
+      if (!/^[\x21-\x7e]{6,18}$/.test(pwd)) {
+        toast("请输入6~18位字母、数字或符号");
+        if (input) input.focus();
+        return;
+      }
+      account.passwordUpdatedAt = nowStr();
+      closeModal(mask);
+      toast("账号 " + account.account + " 密码已重置");
+    });
+  }
+
+  function roleKey(role) {
+    return String(role && role.name != null ? role.name : "");
+  }
+
+  function roleSelectedMap() {
+    return state.roleSelected || (state.roleSelected = {});
+  }
+
+  function roleSelectedKeys() {
+    var selected = roleSelectedMap();
+    var alive = {};
+    D.roles.forEach(function (r) {
+      alive[roleKey(r)] = true;
+    });
+    return Object.keys(selected).filter(function (key) {
+      if (!selected[key] || !alive[key]) {
+        delete selected[key];
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function roleAccounts(roleName) {
+    return D.accounts.filter(function (a) {
+      return a.role === roleName;
+    });
+  }
+
+  function roleListAccountCount(roleName) {
+    return roleAccounts(roleName).length;
+  }
+
+  function roleSelectedRoles() {
+    var keys = roleSelectedKeys();
+    var selected = {};
+    keys.forEach(function (key) {
+      selected[key] = true;
+    });
+    return D.roles.filter(function (r) {
+      return selected[roleKey(r)];
+    });
+  }
+
+  function roleBlockedAccounts(roles) {
+    var roleSet = {};
+    roles.forEach(function (r) {
+      roleSet[r.name] = true;
+    });
+    return D.accounts.filter(function (a) {
+      return roleSet[a.role];
+    });
+  }
+
+  function openRoleAssociationBlock(actionLabel, roles, accounts) {
+    var roleNames = roles.map(function (r) {
+      return r.name;
+    });
+    var rows = accounts
+      .map(function (a) {
+        return (
+          "<tr>" +
+          "<td>" + esc(a.role) + "</td>" +
+          "<td>" + esc(a.account) + "</td>" +
+          "<td>" + esc(a.name) + "</td>" +
+          "<td>" + esc(a.phone) + "</td>" +
+          "<td>" + tag(a.status) + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+    var mask = openModal({
+      title: "无法" + actionLabel + "角色",
+      size: "modal--role-account-block",
+      body:
+        '<div class="role-block-tip">角色「' + esc(roleNames.join("、")) + "」已关联账号，不能" + esc(actionLabel) + "。请先删除关联账号，或将关联账号调整至其他角色后再操作。</div>" +
+        '<div class="role-block-table-wrap"><table class="table table--standard-head role-block-table"><thead><tr><th>关联角色</th><th>账号</th><th>管理员姓名</th><th>绑定手机号</th><th>状态</th></tr></thead><tbody>' + rows + "</tbody></table></div>",
+      footer: '<button class="btn btn--primary" data-ok>知道了</button>'
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+  }
+
+  function ensureRolesCanModify(actionLabel, roles) {
+    if (!roles.length) return false;
+    var accounts = roleBlockedAccounts(roles);
+    if (accounts.length) {
+      var relatedRoleNames = {};
+      accounts.forEach(function (a) {
+        relatedRoleNames[a.role] = true;
+      });
+      openRoleAssociationBlock(
+        actionLabel,
+        roles.filter(function (r) {
+          return relatedRoleNames[r.name];
+        }),
+        accounts
+      );
+      return false;
+    }
+    var builtin = roles.filter(function (r) {
+      return r.builtin;
+    });
+    if (builtin.length) {
+      toast("内置角色不能" + actionLabel);
+      return false;
+    }
+    return true;
+  }
+
+  function roleBatchSetStatus(status) {
+    var roles = roleSelectedRoles();
+    if (!ensureRolesCanModify(status === "正常" ? "启用" : "禁用", roles)) return;
+    roles.forEach(function (r) {
+      r.status = status;
+    });
+    state.roleSelected = {};
+    toast("已" + (status === "正常" ? "启用" : "禁用") + roles.length + " 个角色");
+    render();
+  }
+
+  function roleBatchDelete() {
+    var roles = roleSelectedRoles();
+    if (!ensureRolesCanModify("删除", roles)) return;
+    var names = {};
+    roles.forEach(function (r) {
+      names[r.name] = true;
+    });
+    var mask = openModal({
+      title: "批量删除角色",
+      size: "modal--sm",
+      body: "确定删除已选的 " + roles.length + " 个角色吗？",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--danger" data-ok>删除</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      for (var i = D.roles.length - 1; i >= 0; i--) {
+        if (names[D.roles[i].name]) D.roles.splice(i, 1);
+      }
+      state.roleSelected = {};
+      closeModal(mask);
+      toast("角色已删除");
+      render();
+    });
+  }
+
+  function jumpToAccountRoleFilter(roleName) {
+    var f = state.filter["admin/account"] || (state.filter["admin/account"] = {});
+    f.role = roleName;
+    state.page["admin/account"] = 1;
+    state.accountSelected = {};
+    currentRoute = "admin/account";
+    syncRouteHash("admin/account");
+    render();
+  }
+
+  function roleSortValue(row, key) {
+    var r = row.item || row;
+    return String(r[key] == null || r[key] === "" ? "-" : r[key]);
+  }
+
+  function roleListData() {
+    var route = "admin/role";
+    var f = state.filter[route] || (state.filter[route] = {});
+    var rows = D.roles.map(function (r, index) {
+      return { item: r, index: index };
+    });
+    if (f.keyword) {
+      var kw = String(f.keyword).toLowerCase();
+      rows = rows.filter(function (row) {
+        return String(row.item.name || "").toLowerCase().indexOf(kw) >= 0;
+      });
+    }
+    if (f.status) {
+      rows = rows.filter(function (row) {
+        return row.item.status === f.status;
+      });
+    }
+    if (f.timeStart || f.timeEnd) {
+      rows = rows.filter(function (row) {
+        return pushDateInRange(row.item.time, f.timeStart, f.timeEnd);
+      });
+    }
+    var sort = state.orderSort[route] || {};
+    if (sort.key && sort.dir) {
+      var dir = sort.dir === 1 ? 1 : -1;
+      rows = rows.slice().sort(function (a, b) {
+        var av = roleSortValue(a, sort.key);
+        var bv = roleSortValue(b, sort.key);
+        var cmp = av.localeCompare(bv, "zh-CN");
+        return cmp * dir;
+      });
+    }
+    return { rows: rows, total: rows.length, f: f };
+  }
+
+  function rolePermDefaultChecked(role, kind, moduleId, pageId, actionName) {
+    if (!role) return false;
+    if (role.name === "无权限角色") return false;
+    if (role.name === "超级管理员") return true;
+    if (role.name === "销售") {
+      if (kind === "module") return moduleId === "statistics" || moduleId === "user";
+      if (kind === "page") return pageId === "statistics-api" || pageId === "user-list" || pageId === "invoke-list";
+      return pageId === "user-list" && (actionName === "客户名称录入" || actionName === "回访记录");
+    }
+    if (kind === "module" || kind === "page") return true;
+    return actionName !== "删除接口" && actionName !== "发布/删除消息" && actionName !== "新建/删除短信";
+  }
+
+  function rolePermDataScopeValue(role) {
+    if (role && role.name === "超级管理员") return "manage";
+    if (role && role.name === "销售") return "self";
+    return "all";
+  }
+
+  function rolePermAttr(role, kind, moduleId, pageId, actionName) {
+    return rolePermDefaultChecked(role, kind, moduleId, pageId, actionName) ? " checked" : "";
+  }
+
+  function rolePermKey(parts) {
+    return parts
+      .map(function (part) {
+        return encodeURIComponent(String(part == null ? "" : part).trim()).replace(/%/g, "");
+      })
+      .join("-")
+      .replace(/[^\w-]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "") || "perm";
+  }
+
+  function rolePermissionHtml(role) {
+    var tree = D.permTree || [];
+    var dataScopeValue = rolePermDataScopeValue(role);
+    return (
+      '<div class="role-permission-box">' +
+      '<div class="role-permission-toolbar">' +
+      '<span class="role-permission-toolbar-title">权限配置</span>' +
+      '<span class="role-permission-toolbar-meta">模块 / 页面 / 功能 / 数据权限</span>' +
+      "</div>" +
+      '<div class="role-permission-tree" data-role-perm-tree>' +
+      tree
+        .map(function (module) {
+          var moduleId = module.id || rolePermKey([module.name]);
+          return (
+            '<section class="role-perm-module" data-perm-module="' + esc(moduleId) + '">' +
+            '<label class="role-perm-row role-perm-row--module">' +
+            '<button class="role-perm-toggle" type="button" data-role-perm-collapse title="展开/收起" aria-label="展开/收起">' + icon("chevronDown") + "</button>" +
+            '<input type="checkbox" data-perm-check="module" data-node-id="' + esc(moduleId) + '"' + rolePermAttr(role, "module", moduleId, "", "") + ">" +
+            '<span class="role-perm-name">' + esc(module.name) + "</span>" +
+            '<span class="role-perm-badge">模块</span>' +
+            "</label>" +
+            '<div class="role-perm-children">' +
+            (module.pages || [])
+              .map(function (page) {
+                var pageId = page.id || rolePermKey([moduleId, page.name]);
+                var actions = page.actions || [];
+                return (
+                  '<div class="role-perm-page" data-perm-page="' + esc(pageId) + '">' +
+                  '<label class="role-perm-row role-perm-row--page">' +
+                  '<span class="role-perm-indent"></span>' +
+                  '<input type="checkbox" data-perm-check="page" data-module-id="' + esc(moduleId) + '" data-node-id="' + esc(pageId) + '"' + rolePermAttr(role, "page", moduleId, pageId, "") + ">" +
+                  '<span class="role-perm-name">' + esc(page.name) + "</span>" +
+                  '<span class="role-perm-badge role-perm-badge--view">页面查看</span>' +
+                  "</label>" +
+                  (actions.length || page.dataScope
+                    ? '<div class="role-perm-actions">' +
+                      actions
+                        .map(function (action) {
+                          var actionId = rolePermKey([moduleId, pageId, action]);
+                          return (
+                            '<label class="role-perm-action">' +
+                            '<input type="checkbox" data-perm-check="action" data-module-id="' + esc(moduleId) + '" data-page-id="' + esc(pageId) + '" data-node-id="' + esc(actionId) + '"' + rolePermAttr(role, "action", moduleId, pageId, action) + ">" +
+                            '<span>' + esc(action) + "</span>" +
+                            '<span class="role-perm-badge role-perm-badge--action">功能</span>' +
+                            "</label>"
+                          );
+                        })
+                        .join("") +
+                      (page.dataScope
+                        ? '<div class="role-perm-scope">' +
+                          '<div class="role-perm-scope-title">' +
+                          '<span class="role-perm-scope-dot"></span>' +
+                          '<span>' + esc(page.dataScope.title) + "</span>" +
+                          '<span class="role-perm-badge role-perm-badge--scope">数据权限</span>' +
+                          "</div>" +
+                          '<div class="role-perm-scope-options">' +
+                          (page.dataScope.options || [])
+                            .map(function (opt) {
+                              return (
+                                '<label class="radio role-perm-scope-radio">' +
+                                '<input type="radio" name="role-scope-' + esc(pageId) + '" data-perm-scope="' + esc(pageId) + '" value="' + esc(opt.value) + '"' + (dataScopeValue === opt.value ? " checked" : "") + ">" +
+                                esc(opt.label) +
+                                "</label>"
+                              );
+                            })
+                            .join("") +
+                          "</div>" +
+                          "</div>"
+                        : "") +
+                      "</div>"
+                    : "") +
+                  "</div>"
+                );
+              })
+              .join("") +
+            "</div>" +
+            "</section>"
+          );
+        })
+        .join("") +
+      "</div>" +
+      "</div>"
+    );
+  }
+
+  function bindRolePermissionTree(mask) {
+    var tree = mask.querySelector("[data-role-perm-tree]");
+    if (!tree) return;
+
+    var syncPage = function (pageEl) {
+      var pageCb = pageEl.querySelector('[data-perm-check="page"]');
+      if (!pageCb) return;
+      var actions = Array.prototype.slice.call(pageEl.querySelectorAll('[data-perm-check="action"]'));
+      var checkedActions = actions.filter(function (cb) {
+        return cb.checked;
+      }).length;
+      if (checkedActions && !pageCb.checked) pageCb.checked = true;
+      pageCb.indeterminate = pageCb.checked && checkedActions > 0 && checkedActions < actions.length;
+      if (!pageCb.checked) pageCb.indeterminate = false;
+      pageEl.querySelectorAll("[data-perm-scope]").forEach(function (radio) {
+        radio.disabled = !pageCb.checked;
+      });
+    };
+
+    var syncModule = function (moduleEl) {
+      var moduleCb = moduleEl.querySelector('[data-perm-check="module"]');
+      if (!moduleCb) return;
+      var children = Array.prototype.slice.call(moduleEl.querySelectorAll('[data-perm-check="page"], [data-perm-check="action"]'));
+      var any = children.some(function (cb) {
+        return cb.checked || cb.indeterminate;
+      });
+      var all = children.length > 0 && children.every(function (cb) {
+        return cb.checked && !cb.indeterminate;
+      });
+      moduleCb.checked = all;
+      moduleCb.indeterminate = any && !all;
+    };
+
+    var syncAll = function () {
+      tree.querySelectorAll(".role-perm-page").forEach(syncPage);
+      tree.querySelectorAll(".role-perm-module").forEach(syncModule);
+    };
+
+    tree.addEventListener("change", function (e) {
+      var target = e.target;
+      if (!target) return;
+      var pageEl = target.closest(".role-perm-page");
+      var moduleEl = target.closest(".role-perm-module");
+      if (target.getAttribute("data-perm-check") === "module" && moduleEl) {
+        moduleEl.querySelectorAll('[data-perm-check="page"], [data-perm-check="action"]').forEach(function (cb) {
+          cb.checked = target.checked;
+          cb.indeterminate = false;
+        });
+      }
+      if (target.getAttribute("data-perm-check") === "page" && pageEl) {
+        pageEl.querySelectorAll('[data-perm-check="action"]').forEach(function (cb) {
+          cb.checked = target.checked ? cb.checked : false;
+          cb.indeterminate = false;
+        });
+      }
+      if (target.getAttribute("data-perm-check") === "action" && pageEl && target.checked) {
+        var pageCb = pageEl.querySelector('[data-perm-check="page"]');
+        if (pageCb) pageCb.checked = true;
+      }
+      if (target.getAttribute("data-perm-scope") && pageEl) {
+        var scopePageCb = pageEl.querySelector('[data-perm-check="page"]');
+        if (scopePageCb) scopePageCb.checked = true;
+      }
+      syncAll();
+    });
+
+    tree.querySelectorAll("[data-role-perm-collapse]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var moduleEl = btn.closest(".role-perm-module");
+        if (moduleEl) moduleEl.classList.toggle("is-collapsed");
+      });
+    });
+
+    syncAll();
+  }
+
   /* ---- 角色管理 ---- */
   ROUTES["admin/role"] = {
     render: function () {
       var route = "admin/role";
-      var rows = D.roles;
-      var total = rows.length;
+      var data = roleListData();
+      var rows = data.rows;
+      var total = data.total;
+      var f = data.f;
       var cur = state.page[route] || 1;
       var pageSize = fitRows(155);
+      var pages = Math.max(1, Math.ceil(total / pageSize));
+      if (cur > pages) {
+        cur = pages;
+        state.page[route] = cur;
+      }
       var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
+      var selected = roleSelectedMap();
+      var visibleKeys = slice.map(function (row) {
+        return roleKey(row.item);
+      });
+      var allVisibleSelected = !!visibleKeys.length && visibleKeys.every(function (key) {
+        return !!selected[key];
+      });
+      var someVisibleSelected = visibleKeys.some(function (key) {
+        return !!selected[key];
+      });
+      var selectedCount = roleSelectedKeys().length;
+      var batchDisabled = selectedCount ? "" : " disabled";
       var html =
         pageHead(
           "角色管理",
@@ -5752,22 +9296,44 @@ window.App = (function () {
         ) +
         filterBar(
           [
-            '<div class="filter-item"><label>状态</label><select class="select">' + selectOptions(["正常", "停用"], null) + "</select></div>"
+            '<div class="search-input search-input--long">' + icon("search") + '<input class="input" data-role-f="keyword" placeholder="输入角色名称" value="' + esc(f.keyword || "") + '"></div>',
+            '<div class="filter-item"><label>创建时间</label><span class="date-range"><input class="input" data-role-f="timeStart" placeholder="开始日期" value="' + esc(f.timeStart || "") + '"><span class="dash">-</span><input class="input" data-role-f="timeEnd" placeholder="结束日期" value="' + esc(f.timeEnd || "") + '"></span></div>'
           ],
-          '<div class="search-input">' + icon("search") + '<input class="input" placeholder="输入角色名称"></div>' +
-            '<button class="btn btn--primary">查询</button>'
+          '<div class="account-batch-actions role-batch-actions">' +
+            '<button class="btn btn--sm btn--account-batch" data-role-batch="enable"' + batchDisabled + ">启用</button>" +
+            '<button class="btn btn--sm btn--account-batch" data-role-batch="disable"' + batchDisabled + ">禁用</button>" +
+            '<button class="btn btn--sm btn--account-batch btn--account-batch-danger" data-role-batch="delete"' + batchDisabled + ">删除</button>" +
+          "</div>"
         ) +
-        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table"><thead><tr>' +
-        "<th>角色名称</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>";
-      slice.forEach(function (r, i) {
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table table--standard-head role-table"><thead><tr>' +
+        '<th class="role-check-col"><input type="checkbox" data-role-check-all data-role-check-some="' + (someVisibleSelected && !allVisibleSelected ? "1" : "") + '"' + (allVisibleSelected ? " checked" : "") + "></th>" +
+        "<th>角色名称</th>" +
+        orderThHtml(route, "status", "状态", optionItems(["正常", "停用"]), { sort: false }) +
+        "<th>关联账号</th>" +
+        orderThHtml(route, "time", "创建时间", [], { filter: false }) +
+        "<th>操作</th></tr></thead><tbody>";
+      if (!slice.length) {
+        html += '<tr><td colspan="6"><div class="table-empty">暂无数据</div></td></tr>';
+      }
+      slice.forEach(function (row) {
+        var r = row.item;
+        var i = row.index;
+        var key = roleKey(r);
+        var checked = selected[key] ? " checked" : "";
+        var accountCount = roleListAccountCount(r.name);
+        var accountCountHtml = accountCount
+          ? '<span class="link role-account-count" data-role-account-filter="' + esc(r.name) + '" title="查看关联账号">' + accountCount + "</span>"
+          : '<span class="text-muted">0</span>';
         html +=
-          "<tr><td class='cell-main'>" + esc(r.name) + "</td>" +
+          '<tr' + (checked ? ' class="is-selected"' : "") + '><td class="role-check-col"><input type="checkbox" data-role-check="' + esc(key) + '"' + checked + "></td>" +
+          "<td class='cell-main'>" + esc(r.name) + "</td>" +
           "<td>" + tag(r.status) + "</td>" +
+          "<td>" + accountCountHtml + "</td>" +
           "<td>" + esc(r.time) + "</td>" +
-          '<td><div class="ops">' +
-          '<span class="link" data-edit-role="' + i + '">编辑</span>' +
-          '<span class="link' + (r.builtin ? " muted" : " text-danger") + '" data-toggle-role="' + i + '">' + (r.status === "正常" ? "禁用" : "启用") + "</span>" +
-          '<span class="link text-danger' + (r.builtin ? " muted" : "") + '" data-del-role="' + i + '">删除</span>' +
+          '<td><div class="ops ops--icon admin-ops">' +
+          '<span class="link link--icon" data-edit-role="' + i + '" title="编辑" aria-label="编辑">' + icon("edit") + "</span>" +
+          '<span class="link link--icon' + (r.builtin ? " muted" : r.status === "正常" ? " text-danger" : "") + '" data-toggle-role="' + i + '" title="' + (r.status === "正常" ? "禁用" : "启用") + '" aria-label="' + (r.status === "正常" ? "禁用" : "启用") + '">' + icon(r.status === "正常" ? "ban" : "check") + "</span>" +
+          '<span class="link link--icon text-danger' + (r.builtin ? " muted" : "") + '" data-del-role="' + i + '" title="删除" aria-label="删除">' + icon("trash") + "</span>" +
           "</div></td></tr>";
       });
       html += "</tbody></table></div>";
@@ -5775,21 +9341,97 @@ window.App = (function () {
       return html;
     },
     after: function (route) {
+      var f = state.filter[route] || (state.filter[route] = {});
+      bindMainOrderHeader(route);
+      app.querySelectorAll("[data-role-f]").forEach(function (el) {
+        var field = el.getAttribute("data-role-f");
+        if (field === "keyword") {
+          var commitKeyword = function (force) {
+            var kw = el.value.trim();
+            if (!force && kw === (f.keyword || "")) return;
+            f.keyword = kw;
+            state.page[route] = 1;
+            render();
+          };
+          el.addEventListener("blur", function (e) {
+            var next = e.relatedTarget;
+            if (next && next.closest && next.closest("button, .btn, .link, select, input, textarea, [role='button']")) {
+              var kw = el.value.trim();
+              if (kw !== (f.keyword || "")) f.keyword = kw;
+              return;
+            }
+            commitKeyword(false);
+          });
+          el.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitKeyword(true);
+            }
+          });
+          return;
+        }
+        var commitDate = function () {
+          var val = normalizeDateValue(el.value) || String(el.value || "").trim();
+          if (val === (f[field] || "")) return;
+          f[field] = val;
+          state.page[route] = 1;
+          render();
+        };
+        el.addEventListener("input", commitDate);
+        el.addEventListener("change", commitDate);
+        el.addEventListener("blur", commitDate);
+      });
+      var all = app.querySelector("[data-role-check-all]");
+      if (all) {
+        all.indeterminate = all.getAttribute("data-role-check-some") === "1";
+        all.addEventListener("change", function () {
+          var selected = roleSelectedMap();
+          app.querySelectorAll("[data-role-check]").forEach(function (box) {
+            var key = box.getAttribute("data-role-check");
+            if (all.checked) selected[key] = true;
+            else delete selected[key];
+          });
+          render();
+        });
+      }
+      app.querySelectorAll("[data-role-check]").forEach(function (el) {
+        el.addEventListener("change", function () {
+          var key = el.getAttribute("data-role-check");
+          var selected = roleSelectedMap();
+          if (el.checked) selected[key] = true;
+          else delete selected[key];
+          render();
+        });
+      });
+      app.querySelectorAll("[data-role-batch]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var action = el.getAttribute("data-role-batch");
+          if (action === "enable") roleBatchSetStatus("正常");
+          if (action === "disable") roleBatchSetStatus("停用");
+          if (action === "delete") roleBatchDelete();
+        });
+      });
+      app.querySelectorAll("[data-role-account-filter]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          jumpToAccountRoleFilter(el.getAttribute("data-role-account-filter"));
+        });
+      });
       app.querySelectorAll("[data-toggle-role]").forEach(function (el) {
         el.addEventListener("click", function () {
           var r = D.roles[parseInt(el.getAttribute("data-toggle-role"), 10)];
-          if (r && !r.builtin) {
-            r.status = r.status === "正常" ? "停用" : "正常";
-            toast("角色「" + r.name + "」已" + r.status);
-            render();
-          }
+          if (!r) return;
+          if (!ensureRolesCanModify(r.status === "正常" ? "禁用" : "启用", [r])) return;
+          r.status = r.status === "正常" ? "停用" : "正常";
+          toast("角色「" + r.name + "」已" + r.status);
+          render();
         });
       });
       app.querySelectorAll("[data-del-role]").forEach(function (el) {
         el.addEventListener("click", function () {
           var i = parseInt(el.getAttribute("data-del-role"), 10);
           var r = D.roles[i];
-          if (!r || r.builtin) return;
+          if (!r) return;
+          if (!ensureRolesCanModify("删除", [r])) return;
           var mask = openModal({
             title: "删除角色",
             size: "modal--sm",
@@ -5802,6 +9444,7 @@ window.App = (function () {
             closeModal(mask);
           });
           mask.querySelector("[data-ok]").addEventListener("click", function () {
+            delete roleSelectedMap()[roleKey(r)];
             D.roles.splice(i, 1);
             closeModal(mask);
             toast("角色已删除");
@@ -5820,44 +9463,62 @@ window.App = (function () {
           openRoleModal(null);
         });
       }
-      bindPagination(app.querySelector("#page-role"), route, D.roles.length, fitRows(155));
+      bindPagination(app.querySelector("#page-role"), route, roleListData().total, fitRows(155));
     }
   };
 
   function openRoleModal(role) {
-    var permHtml = D.permTree
-      .map(function (g) {
-        return (
-          '<div style="margin-bottom:12px"><div style="font-size:13px;font-weight:500;margin-bottom:8px;color:var(--text-1)">' +
-          esc(g.group) +
-          '</div><div class="flex" style="flex-wrap:wrap;gap:6px 18px">' +
-          g.items
-            .map(function (it) {
-              return '<label class="switch"><input type="checkbox" checked><span class="track"></span>' + esc(it) + "</label>";
-            })
-            .join("") +
-          "</div></div>"
-        );
-      })
-      .join("");
     var mask = openModal({
       title: role ? "编辑角色" : "创建角色",
-      size: "modal--lg",
+      size: "modal--role-permission",
+      bodyClass: "role-modal-body",
       body:
-        '<div class="form-grid">' +
-        '<div class="form-item"><label><span class="req">*</span>角色名称</label><input class="input" value="' + (role ? esc(role.name) : "") + '" placeholder="请输入角色名称"></div>' +
-        '<div class="form-item"><label>状态</label><div class="radio-group"><label class="radio"><input type="radio" name="role-status" ' + (!role || role.status === "正常" ? "checked" : "") + ">正常</label><label class=\"radio\"><input type=\"radio\" name=\"role-status\"" + (role && role.status === "停用" ? " checked" : "") + ">停用</label></div></div>" +
-        '<div class="form-divider">权限配置</div>' +
-        '<div class="form-item--full">' + permHtml + "</div>" +
+        '<div class="role-form">' +
+        '<div class="role-form-row"><label><span class="req">*</span>角色名称：</label><input class="input" data-role-name-input value="' + (role ? esc(role.name) : "") + '" placeholder="请输入角色名称"></div>' +
+        '<div class="role-form-row role-form-row--permission"><label>权限配置：</label>' + rolePermissionHtml(role) + "</div>" +
+        '<div class="role-form-row role-form-row--status"><label>状态：</label><div class="radio-group role-status-radios"><label class="radio"><input type="radio" name="role-status" value="正常" ' + (!role || role.status === "正常" ? "checked" : "") + ">正常</label><label class=\"radio\"><input type=\"radio\" name=\"role-status\" value=\"停用\"" + (role && role.status === "停用" ? " checked" : "") + ">停用</label></div></div>" +
         "</div>",
       footer:
-        '<button class="btn btn--ghost" data-cancel>取消</button>' +
-        '<button class="btn btn--primary" data-save>保存</button>'
+        '<button class="btn btn--modal-muted role-modal-btn" data-cancel>取消</button>' +
+        '<button class="btn btn--primary role-modal-btn" data-save>保存</button>'
     });
+    bindRolePermissionTree(mask);
     mask.querySelector("[data-cancel]").addEventListener("click", function () {
       closeModal(mask);
     });
     mask.querySelector("[data-save]").addEventListener("click", function () {
+      var nameInput = mask.querySelector("[data-role-name-input]");
+      var nextName = nameInput ? nameInput.value.trim() : "";
+      var statusEl = mask.querySelector('input[name="role-status"]:checked');
+      var nextStatus = statusEl ? statusEl.value : "正常";
+      if (!nextName) {
+        toast("请输入角色名称");
+        return;
+      }
+      var duplicate = D.roles.some(function (r) {
+        return r !== role && r.name === nextName;
+      });
+      if (duplicate) {
+        toast("角色名称已存在");
+        return;
+      }
+      if (role && role.status !== nextStatus && !ensureRolesCanModify(nextStatus === "正常" ? "启用" : "禁用", [role])) {
+        return;
+      }
+      if (role) {
+        var oldName = role.name;
+        role.name = nextName;
+        role.status = nextStatus;
+        D.accounts.forEach(function (a) {
+          if (a.role === oldName) a.role = nextName;
+        });
+        if (state.filter["admin/account"] && state.filter["admin/account"].role === oldName) {
+          state.filter["admin/account"].role = nextName;
+        }
+        delete roleSelectedMap()[oldName];
+      } else {
+        D.roles.push({ name: nextName, status: nextStatus, time: nowStr(), builtin: false });
+      }
       closeModal(mask);
       toast(role ? "角色修改成功" : "角色创建成功");
       render();
@@ -5876,12 +9537,12 @@ window.App = (function () {
         ) +
         filterBar(
           [
+            '<div class="search-input search-input--long">' + icon("search") + '<input class="input" placeholder="请输入消息标题和内容查询"></div>',
             '<div class="filter-item"><label>通知时间</label><span class="date-range"><input class="input" placeholder="开始日期"><span class="dash">-</span><input class="input" placeholder="结束日期"></span></div>',
             '<div class="filter-item"><label>消息类型</label><select class="select">' + selectOptions(["发票申请", "到期提醒", "次数不足提醒", "余额不足提醒"], null) + "</select></div>",
             '<div class="filter-item"><label>状态</label><select class="select">' + selectOptions(["已读", "未读"], null) + "</select></div>"
           ],
-          '<div class="search-input">' + icon("search") + '<input class="input" placeholder="请输入消息标题和内容查询"></div>' +
-            '<button class="btn btn--primary">查询</button>'
+          ""
         ) +
         '<div class="card"><div class="notice-list">' +
         D.notices
@@ -5956,6 +9617,7 @@ window.App = (function () {
         m.classList.remove("show");
       });
       closeThfMenus();
+      if (state.filter["message/push"]) state.filter["message/push"].methodMenuOpen = false;
     });
     var hash = location.hash.replace(/^#\/?/, "");
     if (hash && ROUTES[hash]) {

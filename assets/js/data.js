@@ -30,6 +30,10 @@ window.APP_DATA = (function () {
     return s;
   };
 
+  var $futureDate = function (minDays, maxDays) {
+    return $date(-$int(minDays, maxDays), true);
+  };
+
   var SALE_NAMES = ["贺桂良", "蒋利", "刘浩"];
   var MARK_NAMES = ["线索客户", "长尾客户", "需求不匹配", "付费客户", "未联系上"];
   var USER_NAMES = [
@@ -76,6 +80,105 @@ window.APP_DATA = (function () {
     "【五度易链API开放平台】您的包年套餐将于 2026-09-01 到期，请尽快处理。",
     "【五度易链API开放平台】平台将于 8 月 12 日凌晨进行系统升级，期间服务将短暂中断。"
   ];
+  var SMS_TEMPLATES = [
+    {
+      name: "接口上线",
+      content: "【五度易链API开放平台】${name}接口将在${time}准时上线，期待为您带来更多功能和更好的体验。",
+      fields: { name: "接口名称", time: "上线时间" }
+    },
+    {
+      name: "接口下线",
+      content: "【五度易链API开放平台】${name}接口将在${time}准时下线，为您带来的不便深表歉意。",
+      fields: { name: "接口名称", time: "下线时间" }
+    },
+    {
+      name: "接口更新",
+      content: "【五度易链API开放平台】${name}接口将在${time}进行版本升级，为您带来的不便深表歉意。",
+      fields: { name: "接口名称", time: "更新时间" }
+    }
+  ];
+
+  function pickUserIds(minCount, maxCount) {
+    var pool = users.map(function (u) {
+      return u.id;
+    });
+    for (var i = pool.length - 1; i > 0; i--) {
+      var j = $int(0, i);
+      var tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    var count = Math.max(1, Math.min(pool.length, $int(minCount, maxCount)));
+    return pool.slice(0, count);
+  }
+
+  function shuffleIds(ids) {
+    var pool = ids.slice();
+    for (var i = pool.length - 1; i > 0; i--) {
+      var j = $int(0, i);
+      var tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    return pool;
+  }
+
+  function buildMessageDelivery(targetUserIds, status, method) {
+    var ids = Array.isArray(targetUserIds) ? targetUserIds.slice() : [];
+    var targetCount = ids.length;
+    if (status !== "已发送") {
+      return {
+        sendCount: 0,
+        readCount: "-",
+        unreadCount: "-",
+        readUserIds: [],
+        unreadUserIds: []
+      };
+    }
+    if (String(method || "") === "邮箱") {
+      return {
+        sendCount: targetCount,
+        readCount: "-",
+        unreadCount: "-",
+        readUserIds: [],
+        unreadUserIds: []
+      };
+    }
+    ids = shuffleIds(ids);
+    var readCount = targetCount ? $int(0, targetCount) : 0;
+    var readUserIds = ids.slice(0, readCount);
+    var unreadUserIds = ids.slice(readCount);
+    return {
+      sendCount: targetCount,
+      readCount: readUserIds.length,
+      unreadCount: unreadUserIds.length,
+      readUserIds: readUserIds,
+      unreadUserIds: unreadUserIds
+    };
+  }
+
+  function buildSeedTiming(pushType) {
+    if (pushType === "即时推送") {
+      return {
+        status: "已发送",
+        sendTime: $date($int(0, 30), true),
+        scheduleAt: ""
+      };
+    }
+    var sent = $r() < 0.5;
+    var sendTime = sent ? $date($int(0, 30), true) : $futureDate(16, 30);
+    return {
+      status: sent ? "已发送" : "未发送",
+      sendTime: sendTime,
+      scheduleAt: sendTime
+    };
+  }
+
+  function smsFillTemplate(template, values) {
+    return String(template.content || "").replace(/\$\{(\w+)\}/g, function (_, key) {
+      return values[key] || "";
+    });
+  }
 
   /* ---------- 用户列表 ---------- */
   var users = [];
@@ -244,33 +347,60 @@ window.APP_DATA = (function () {
   for (var mi = 0; mi < mCount; mi++) {
     var mt = MSG_TITLES[$int(0, MSG_TITLES.length - 1)];
     var method = $pick(["站内信", "邮箱", "站内信，邮箱"]);
+    var pushType = $r() < 0.5 ? "即时推送" : "定时推送";
+    var timing = buildSeedTiming(pushType);
+    var status = timing.status;
+    var sendTime = timing.sendTime;
+    var targetUserIds = pickUserIds(8, 35);
+    var delivery = buildMessageDelivery(targetUserIds, status, method);
     messages.push({
+      id: mi + 1,
       category: $pick(MSG_CATEGORY),
       title: mt[0],
       content: mt[1],
-      pushType: $pick(["即时推送", "定时推送", "我的草稿"]),
+      pushType: pushType,
       method: method,
-      status: $r() < 0.85 ? "已发送" : "未发送",
-      sendCount: $int(1, 900),
-      readCount: method === "邮箱" ? "/" : $int(0, 800),
-      unreadCount: method === "邮箱" ? "/" : $int(0, 300),
+      status: status,
+      sendCount: delivery.sendCount,
+      readCount: delivery.readCount,
+      unreadCount: delivery.unreadCount,
+      readUserIds: delivery.readUserIds,
+      unreadUserIds: delivery.unreadUserIds,
       operator: $pick(["admin", "test01", "liuhao_0578", "liudd_1736"]),
       updateTime: $date($int(0, 30), true),
-      sendTime: $date($int(0, 30), true)
+      sendTime: sendTime,
+      scheduleAt: timing.scheduleAt,
+      targetUserIds: targetUserIds,
+      targetCount: targetUserIds.length
     });
   }
 
   /* ---------- 短信管理 ---------- */
   var smsList = [];
   for (var si = 0; si < 12; si++) {
+    var pushType = $pick(["即时推送", "定时推送"]);
+    var timing = buildSeedTiming(pushType);
+    var smsTemplate = $pick(SMS_TEMPLATES);
+    var smsTemplateValues = {
+      name: $pick(API_POOL)[0],
+      time: timing.sendTime.slice(0, 16),
+      desc: $pick(["可快速获取企业基础信息", "可辅助完成企业风险核验", "可提升批量查询效率", "可覆盖更多经营数据维度"])
+    };
+    var smsTargetUserIds = pickUserIds(8, 35);
     smsList.push({
-      content: SMS_POOL[$int(0, SMS_POOL.length - 1)],
-      pushType: $pick(["即时推送", "定时推送"]),
-      status: $r() < 0.85 ? "已发送" : "未发送",
-      sendCount: $int(1, 500),
+      id: si + 1,
+      content: smsFillTemplate(smsTemplate, smsTemplateValues),
+      templateName: smsTemplate.name,
+      templateValues: smsTemplateValues,
+      pushType: pushType,
+      status: timing.status,
+      sendCount: timing.status === "已发送" ? smsTargetUserIds.length : 0,
       operator: $pick(["admin", "test01"]),
       updateTime: $date($int(0, 60), true),
-      sendTime: $date($int(0, 60), true)
+      sendTime: timing.sendTime,
+      scheduleAt: timing.scheduleAt,
+      targetUserIds: smsTargetUserIds,
+      targetCount: smsTargetUserIds.length
     });
   }
 
@@ -363,10 +493,71 @@ window.APP_DATA = (function () {
     { name: "测试人员", status: "正常", time: "2026-08-04 17:14:06", builtin: false }
   ];
   var PERM_TREE = [
-    { group: "数据统计", items: ["API服务", "数据定制"] },
-    { group: "用户管理", items: ["用户列表", "申请试用", "开通列表", "调用列表"] },
-    { group: "消息管理", items: ["推送管理", "短信管理"] },
-    { group: "管理员管理", items: ["账号管理", "角色管理"] }
+    {
+      id: "statistics",
+      name: "数据统计",
+      pages: [
+        { id: "statistics-api", name: "API 服务", actions: [] },
+        { id: "statistics-custom", name: "数据定制", actions: [] }
+      ]
+    },
+    {
+      id: "user",
+      name: "用户管理",
+      pages: [
+        {
+          id: "user-list",
+          name: "用户列表",
+          actions: ["导出数据", "账号添加/注销/密码重置", "开通套餐/调整套餐余额", "客户名称录入", "回访记录"],
+          dataScope: {
+            title: "销售分配功能",
+            options: [
+              { value: "self", label: "仅可查看自己账号相关数据" },
+              { value: "all", label: "可查看全部数据" },
+              { value: "manage", label: "可管理分配" }
+            ]
+          }
+        },
+        { id: "invoke-list", name: "调用列表", actions: [] }
+      ]
+    },
+    {
+      id: "api",
+      name: "接口管理",
+      pages: [
+        { id: "api-list", name: "接口管理", actions: ["添加接口", "编辑接口", "上线/下线接口", "删除接口"] }
+      ]
+    },
+    {
+      id: "message",
+      name: "消息管理",
+      pages: [
+        { id: "message-push", name: "推送管理", actions: ["发布/删除消息"] },
+        { id: "message-sms", name: "短信管理", actions: ["新建/删除短信"] }
+      ]
+    },
+    {
+      id: "order",
+      name: "订单管理",
+      pages: [
+        { id: "order-list", name: "订单管理", actions: ["数据导出"] }
+      ]
+    },
+    {
+      id: "admin",
+      name: "管理员管理",
+      pages: [
+        { id: "admin-account", name: "账号管理", actions: ["账号创建/删除/启用/停用/密码重置"] },
+        { id: "admin-role", name: "角色管理", actions: ["角色创建/删除/启用/停用"] }
+      ]
+    },
+    {
+      id: "notice",
+      name: "消息通知",
+      pages: [
+        { id: "notice-list", name: "消息通知", actions: ["删除已读"] }
+      ]
+    }
   ];
 
   /* ---------- 消息通知 ---------- */
@@ -543,6 +734,7 @@ window.APP_DATA = (function () {
     apiDrafts: [],
     apiCategories: ["工商信息", "司法诉讼", "检索查询", "搜索查询", "经营信息", "企业发展", "增值服务", "测试分类"],
     messages: messages,
+    smsTemplates: SMS_TEMPLATES,
     sms: smsList,
     orders: orders,
     accounts: accounts,

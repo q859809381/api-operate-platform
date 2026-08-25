@@ -25,6 +25,7 @@ window.App = (function () {
     apiTestParams: {},
     apiTestResponse: null,
     orderSort: {},
+    orderNoticeInvoice: null,
     accountSelected: {},
     roleSelected: {},
     lastViewedUserId: null,
@@ -394,6 +395,12 @@ window.App = (function () {
   var ROUTES = {};
   var currentRoute = "";
 
+  function noticeUnreadCount() {
+    return D.notices.filter(function (n) {
+      return !n.read;
+    }).length;
+  }
+
   function findNav(route) {
     if (route === "api/create") {
       return {
@@ -434,7 +441,7 @@ window.App = (function () {
     var out = null;
     D.nav.forEach(function (item) {
       if (item.route === route) {
-        out = { group: "", title: item.title, badge: item.badge };
+        out = { group: "", title: item.title, badge: item.route === "notice" ? noticeUnreadCount() : item.badge };
       } else if (item.children) {
         item.children.forEach(function (c) {
           if (c.route === route) {
@@ -540,11 +547,12 @@ window.App = (function () {
         });
         nav += "</div></div>";
       } else {
+        var badge = item.route === "notice" ? noticeUnreadCount() : item.badge;
         nav +=
           '<div class="nav-item' + (item.route === route ? " active" : "") + '" data-route="' + item.route + '">' +
           '<span class="nav-icon">' + icon(item.icon || "grid") + "</span>" +
           "<span>" + esc(item.title) + "</span>" +
-          (item.badge ? '<span class="nav-badge">' + item.badge + "</span>" : "") +
+          (badge ? '<span class="nav-badge">' + badge + "</span>" : "") +
           "</div>";
       }
     });
@@ -1013,6 +1021,11 @@ window.App = (function () {
     var route = "order/list";
     var f = state.filter[route] || (state.filter[route] = {});
     var rows = D.orders.slice();
+    if (Array.isArray(f.orderNos) && f.orderNos.length) {
+      rows = rows.filter(function (o) {
+        return f.orderNos.indexOf(o.no) >= 0;
+      });
+    }
     ["type", "payMethod", "status", "openType", "invoice"].forEach(function (key) {
       var selected = f[key];
       if (!selected) return;
@@ -1040,6 +1053,17 @@ window.App = (function () {
       });
     }
     return { rows: rows, total: rows.length, f: f };
+  }
+
+  function orderMainLinkedFilterHtml(f) {
+    if (!Array.isArray(f.orderNos) || !f.orderNos.length) return "";
+    return (
+      '<div class="order-linked-filter" title="' + esc(f.orderNos.join("、")) + '">' +
+      '<span>关联订单</span>' +
+      '<b>' + f.orderNos.length + "笔</b>" +
+      '<button type="button" data-order-linked-clear title="清除关联订单筛选" aria-label="清除关联订单筛选">' + icon("close") + "</button>" +
+      "</div>"
+    );
   }
 
   function orderMainTheadHtml(route) {
@@ -7940,7 +7964,8 @@ window.App = (function () {
         filterBar(
           [
             '<div class="search-input search-input--long">' + icon("search") + '<input class="input" placeholder="请输入订单编号/经办人/用户ID/手机号"></div>',
-            '<div class="filter-item"><label>订单时间</label><span class="date-range"><input class="input" data-order-main-f="timeStart" placeholder="开始日期" value="' + esc(data.f.timeStart || "") + '"><span class="dash">-</span><input class="input" data-order-main-f="timeEnd" placeholder="结束日期" value="' + esc(data.f.timeEnd || "") + '"></span></div>'
+            '<div class="filter-item"><label>订单时间</label><span class="date-range"><input class="input" data-order-main-f="timeStart" placeholder="开始日期" value="' + esc(data.f.timeStart || "") + '"><span class="dash">-</span><input class="input" data-order-main-f="timeEnd" placeholder="结束日期" value="' + esc(data.f.timeEnd || "") + '"></span></div>',
+            orderMainLinkedFilterHtml(data.f)
           ],
           orderMainSummaryHtml(rows) + '<button class="btn btn--primary" id="btn-order-export">' + icon("download") + "导出</button>"
         ) +
@@ -7986,6 +8011,14 @@ window.App = (function () {
         el.addEventListener("change", commitValue);
         el.addEventListener("input", commitValue);
       });
+      var linkedClear = app.querySelector("[data-order-linked-clear]");
+      if (linkedClear) {
+        linkedClear.addEventListener("click", function () {
+          delete f.orderNos;
+          state.page[route] = 1;
+          render();
+        });
+      }
       app.querySelectorAll("[data-order-detail]").forEach(function (el) {
         el.addEventListener("click", function () {
           var o = D.orders.find(function (x) {
@@ -8009,7 +8042,7 @@ window.App = (function () {
           var o = D.orders.find(function (x) {
             return x.no === el.getAttribute("data-order-invoice-view");
           });
-          if (o) openInvoiceView(o);
+          if (o) openInvoiceView(orderInvoiceViewTargetForOrder(o));
         });
       });
       var ex = document.getElementById("btn-order-export");
@@ -8019,6 +8052,18 @@ window.App = (function () {
         });
       }
       bindPagination(app.querySelector("#page-order"), route, orderMainListData().total, fitRows(230));
+      if (state.orderNoticeInvoice && Array.isArray(state.orderNoticeInvoice.orderNos)) {
+        var autoInvoice = state.orderNoticeInvoice;
+        state.orderNoticeInvoice = null;
+        var linkedOrders = ordersByNos(autoInvoice.orderNos);
+        if (!linkedOrders.length) {
+          toast("未找到关联订单");
+        } else if (orderInvoiceGroupStatus(linkedOrders) === "已开票") {
+          openInvoiceView(linkedOrders);
+        } else {
+          openInvoiceUpload(linkedOrders, null, render);
+        }
+      }
     }
   };
 
@@ -8169,7 +8214,47 @@ window.App = (function () {
     return '<span class="order-invoice-status-cell">' + tag(invoice) + action + "</span>";
   }
 
-  function orderInvoiceUser(o) {
+  function orderInvoiceOrders(target) {
+    if (Array.isArray(target)) {
+      return target.filter(function (o) {
+        return !!o;
+      });
+    }
+    return target ? [target] : [];
+  }
+
+  function orderInvoicePrimary(target) {
+    return orderInvoiceOrders(target)[0] || {};
+  }
+
+  function orderInvoiceGroupStatus(target) {
+    var orders = orderInvoiceOrders(target);
+    if (orders.some(function (o) { return orderInvoice(o) === "申请中"; })) return "申请中";
+    if (orders.length && orders.every(function (o) { return orderInvoice(o) === "已开票"; })) return "已开票";
+    if (orders.some(function (o) { return orderInvoice(o) === "已开票"; })) return "已开票";
+    return orders.length ? orderInvoice(orders[0]) : "未申请";
+  }
+
+  function orderInvoiceGroupAmount(target) {
+    return orderInvoiceOrders(target).reduce(function (sum, o) {
+      return sum + orderInvoiceAmount(o);
+    }, 0);
+  }
+
+  function orderInvoiceIssuedTime(target) {
+    var orders = orderInvoiceOrders(target);
+    var issued = orders.find(function (o) {
+      return !!o.invoiceTime;
+    });
+    if (issued) return issued.invoiceTime;
+    var paid = orders.find(function (o) {
+      return orderDetailPayTime(o) !== "-";
+    });
+    return paid ? orderDetailPayTime(paid) : (orders[0] && orders[0].time) || "-";
+  }
+
+  function orderInvoiceUser(target) {
+    var o = orderInvoicePrimary(target);
     return (
       D.users.find(function (u) {
         return String(u.id) === String(o.userId);
@@ -8186,25 +8271,31 @@ window.App = (function () {
   }
 
   function orderInvoiceApplyInfo(o) {
+    var primary = orderInvoicePrimary(o);
     var u = orderInvoiceUser(o);
     return {
-      type: o.invoiceType || "普通发票",
-      company: o.invoiceCompany || u.customer || "北京笃威尔数字技术有限公司",
-      taxNo: o.invoiceTaxNo || "91110108MA01QCT15H",
-      format: o.invoiceFormat || "PDF格式",
-      amount: orderInvoiceAmount(o),
-      address: o.invoiceAddress || "--",
-      phone: o.invoicePhone || "--",
-      bank: o.invoiceBank || "--",
-      bankNo: o.invoiceBankNo || "--",
-      remark: o.invoiceRemark || "--"
+      type: primary.invoiceType || "普通发票",
+      company: primary.invoiceCompany || u.customer || "北京笃威尔数字技术有限公司",
+      taxNo: primary.invoiceTaxNo || "91110108MA01QCT15H",
+      format: primary.invoiceFormat || "PDF格式",
+      amount: orderInvoiceGroupAmount(o),
+      address: primary.invoiceAddress || "--",
+      phone: primary.invoicePhone || "--",
+      bank: primary.invoiceBank || "--",
+      bankNo: primary.invoiceBankNo || "--",
+      remark: primary.invoiceRemark || "--"
     };
   }
 
   function orderInvoiceFileNames(o) {
-    if (Array.isArray(o.invoiceFileNames) && o.invoiceFileNames.length) return o.invoiceFileNames;
-    if (o.invoiceFileName) return [o.invoiceFileName];
-    return ["订单" + o.no + "-电子发票.pdf"];
+    var orders = orderInvoiceOrders(o);
+    var withFiles = orders.find(function (item) {
+      return (Array.isArray(item.invoiceFileNames) && item.invoiceFileNames.length) || item.invoiceFileName;
+    });
+    if (withFiles && Array.isArray(withFiles.invoiceFileNames) && withFiles.invoiceFileNames.length) return withFiles.invoiceFileNames;
+    if (withFiles && withFiles.invoiceFileName) return [withFiles.invoiceFileName];
+    if (orders.length > 1) return ["合并订单电子发票.pdf"];
+    return ["订单" + (orders[0] ? orders[0].no : "") + "-电子发票.pdf"];
   }
 
   function orderInvoiceInfoRow(label, valueHtml) {
@@ -8212,14 +8303,83 @@ window.App = (function () {
   }
 
   function orderInvoiceOrderTable(o) {
+    var orders = orderInvoiceOrders(o);
+    var rows = orders
+      .map(function (item) {
+        return (
+          "<tr>" +
+          "<td>" + esc(item.no) + "</td>" +
+          "<td>" + esc(item.type) + "</td>" +
+          '<td class="order-invoice-order-amount">￥' + esc(money(orderInvoiceAmount(item))) + "</td>" +
+          "</tr>"
+        );
+      })
+      .join("");
+    if (orders.length > 1) {
+      rows +=
+        '<tr class="order-invoice-order-total">' +
+        '<td colspan="2">合计</td>' +
+        '<td class="order-invoice-order-amount">￥' + esc(money(orderInvoiceGroupAmount(orders))) + "</td>" +
+        "</tr>";
+    }
     return (
       '<table class="table table--standard-head order-invoice-order-table"><thead><tr>' +
       "<th>订单编号</th><th>购买套餐</th><th>实付金额</th>" +
-      "</tr></thead><tbody><tr>" +
-      "<td>" + esc(o.no) + "</td>" +
-      "<td>" + esc(o.type) + "</td>" +
-      '<td class="order-invoice-order-amount">￥' + esc(money(orderInvoiceAmount(o))) + "</td>" +
-      "</tr></tbody></table>"
+      "</tr></thead><tbody>" +
+      rows +
+      "</tbody></table>"
+    );
+  }
+
+  function orderInvoiceViewTargetForOrder(o) {
+    if (!o || orderInvoice(o) !== "已开票" || !o.invoiceGroupId) return o;
+    var group = D.orders.filter(function (item) {
+      return item.invoiceGroupId === o.invoiceGroupId && orderInvoice(item) === "已开票";
+    });
+    return group.length > 1 ? group : o;
+  }
+
+  function orderInvoiceApplyKey(o) {
+    var info = orderInvoiceApplyInfo(o);
+    return [info.company, info.taxNo, info.format].join("|");
+  }
+
+  function uniqueInvoiceOrders(orders) {
+    var seen = {};
+    return orderInvoiceOrders(orders).filter(function (o) {
+      if (!o || seen[o.no]) return false;
+      seen[o.no] = true;
+      return true;
+    });
+  }
+
+  function orderInvoiceMergeCandidates(orders) {
+    var currentOrders = uniqueInvoiceOrders(orders);
+    var selected = {};
+    currentOrders.forEach(function (o) {
+      selected[o.no] = true;
+    });
+    var key = orderInvoiceApplyKey(currentOrders);
+    return D.orders.filter(function (o) {
+      return !selected[o.no] && orderInvoice(o) === "申请中" && orderInvoiceApplyKey(o) === key;
+    });
+  }
+
+  function orderInvoiceMergeActionHtml(o, mode) {
+    if (mode === "view") {
+      return '<div class="order-invoice-order-head"><div class="order-invoice-section-title">关联订单</div></div>';
+    }
+    if (mode !== "upload") return "";
+    var count = orderInvoiceMergeCandidates(o).length;
+    return (
+      '<div class="order-invoice-order-head">' +
+      '<div class="order-invoice-section-title">关联订单</div>' +
+      '<button type="button" class="btn btn--sm order-invoice-merge-btn" data-invoice-merge-orders>' +
+      icon("plus") +
+      "添加合并订单" +
+      (count ? '<span>' + count + "笔可选</span>" : "") +
+      "</button>" +
+      "</div>"
     );
   }
 
@@ -8246,7 +8406,8 @@ window.App = (function () {
 
   function orderInvoiceApplicationHtml(o, mode) {
     var info = orderInvoiceApplyInfo(o);
-    var issuedTime = o.invoiceTime || orderDetailPayTime(o) || o.time || "-";
+    var orders = orderInvoiceOrders(o);
+    var issuedTime = orderInvoiceIssuedTime(o);
     return (
       '<div class="order-invoice-layout">' +
       (mode === "view" ? '<div class="order-invoice-issued-time">开票时间：' + esc(issuedTime) + "</div>" : "") +
@@ -8268,7 +8429,8 @@ window.App = (function () {
       "</div></details></div>" +
       '<div class="order-invoice-amount-row"><span>开票金额：</span><b>￥' +
       esc(money(info.amount)) +
-      '</b><em>共1张发票</em></div>' +
+      '</b><em>共1张发票' + (orders.length > 1 ? " · 关联" + orders.length + "笔订单" : "") + "</em></div>" +
+      orderInvoiceMergeActionHtml(o, mode) +
       '<div class="order-invoice-table-wrap">' +
       orderInvoiceOrderTable(o) +
       "</div>" +
@@ -8303,7 +8465,87 @@ window.App = (function () {
     if (uploadBtn && uploadBtn.parentNode) uploadBtn.parentNode.removeChild(uploadBtn);
   }
 
+  function applyInvoiceMergeGroup(orders) {
+    var list = uniqueInvoiceOrders(orders);
+    if (!list.length) return list;
+    var existing = list.find(function (o) {
+      return !!o.invoiceGroupId;
+    });
+    var groupId = existing ? existing.invoiceGroupId : "INV-MERGE-" + String(Date.now()).slice(-8);
+    var info = orderInvoiceApplyInfo(list[0]);
+    list.forEach(function (o) {
+      o.invoiceGroupId = groupId;
+      o.invoiceCompany = info.company;
+      o.invoiceTaxNo = info.taxNo;
+      o.invoiceFormat = info.format;
+      if (!o.invoiceRemark || o.invoiceRemark === "--") {
+        o.invoiceRemark = "运营端已将多笔订单合并开票。";
+      }
+    });
+    return list;
+  }
+
+  function openInvoiceMergeModal(currentOrders, onConfirm) {
+    var orders = uniqueInvoiceOrders(currentOrders);
+    var candidates = orderInvoiceMergeCandidates(orders);
+    var candidateMap = {};
+    candidates.forEach(function (o) {
+      candidateMap[o.no] = o;
+    });
+    var rows = candidates.length
+      ? candidates
+          .map(function (o) {
+            return (
+              "<tr>" +
+              '<td class="order-invoice-merge-check"><input type="checkbox" data-invoice-merge-check="' + esc(o.no) + '"></td>' +
+              "<td>" + esc(o.no) + "</td>" +
+              "<td>" + esc(o.account) + "</td>" +
+              "<td>" + esc(o.type) + "</td>" +
+              '<td class="order-invoice-order-amount">￥' + esc(money(orderInvoiceAmount(o))) + "</td>" +
+              "<td>" + esc(o.time) + "</td>" +
+              "</tr>"
+            );
+          })
+          .join("")
+      : '<tr><td colspan="6"><div class="table-empty">暂无可合并订单</div></td></tr>';
+    var mask = openModal({
+      title: "添加合并订单",
+      size: "modal--invoice-merge",
+      bodyClass: "order-invoice-merge-body",
+      body:
+        '<div class="order-invoice-merge-tip">仅展示同一发票抬头、同一纳税人识别号且状态为“申请中”的订单，确认后将与当前订单合并开具一张发票。</div>' +
+        '<div class="order-invoice-table-wrap">' +
+        '<table class="table table--standard-head order-invoice-merge-table"><thead><tr>' +
+        "<th></th><th>订单编号</th><th>账号/手机号</th><th>订单类型</th><th>实付金额</th><th>订单时间</th>" +
+        "</tr></thead><tbody>" +
+        rows +
+        "</tbody></table></div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-invoice-merge-ok>确认合并</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-invoice-merge-ok]").addEventListener("click", function () {
+      var selected = Array.prototype.slice
+        .call(mask.querySelectorAll("[data-invoice-merge-check]:checked"))
+        .map(function (input) {
+          return candidateMap[input.getAttribute("data-invoice-merge-check")];
+        })
+        .filter(Boolean);
+      if (!selected.length) {
+        toast("请选择需要合并的订单");
+        return;
+      }
+      var merged = applyInvoiceMergeGroup(orders.concat(selected));
+      closeModal(mask);
+      onConfirm(merged);
+    });
+  }
+
   function openInvoiceUpload(o, detailMask, onUploaded) {
+    var orders = uniqueInvoiceOrders(o);
     var selectedFiles = [];
     var allowedFileName = function (fileName) {
       return /\.(pdf|xml|ofd)$/i.test(fileName || "");
@@ -8320,6 +8562,22 @@ window.App = (function () {
     mask.querySelector("[data-cancel]").addEventListener("click", function () {
       closeModal(mask);
     });
+    var mergeBtn = mask.querySelector("[data-invoice-merge-orders]");
+    if (mergeBtn) {
+      mergeBtn.addEventListener("click", function () {
+        openInvoiceMergeModal(orders, function (mergedOrders) {
+          closeModal(mask);
+          var f = state.filter["order/list"];
+          if (f && Array.isArray(f.orderNos)) {
+            f.orderNos = mergedOrders.map(function (order) {
+              return order.no;
+            });
+          }
+          openInvoiceUpload(mergedOrders, detailMask, onUploaded);
+          render();
+        });
+      });
+    }
     var updateSelectedFiles = function (files) {
       var incoming = Array.prototype.slice.call(files || []);
       var valid = incoming.filter(function (file) {
@@ -8401,13 +8659,16 @@ window.App = (function () {
       var fileNames = selectedFiles.map(function (item) {
         return item.name || String(item);
       });
-      o.invoice = "已开票";
-      o.invoiceFileNames = fileNames;
-      o.invoiceFileName = fileNames[0];
-      o.invoiceTime = nowStr();
+      var invoiceOrders = orders.length > 1 ? applyInvoiceMergeGroup(orders) : orders;
+      invoiceOrders.forEach(function (order) {
+        order.invoice = "已开票";
+        order.invoiceFileNames = fileNames;
+        order.invoiceFileName = fileNames[0];
+        order.invoiceTime = nowStr();
+      });
       closeModal(mask);
       updateOrderDetailAfterInvoiceUpload(detailMask);
-      if (typeof onUploaded === "function") onUploaded(o);
+      if (typeof onUploaded === "function") onUploaded(invoiceOrders.length === 1 ? invoiceOrders[0] : invoiceOrders);
       toast("发票已上传");
     });
   }
@@ -8474,6 +8735,83 @@ window.App = (function () {
         openInvoiceUpload(o, mask, render);
       });
     }
+  }
+
+  function ordersByNos(orderNos) {
+    var nos = Array.isArray(orderNos) ? orderNos : [];
+    return D.orders.filter(function (o) {
+      return nos.indexOf(o.no) >= 0;
+    });
+  }
+
+  function noticeInvoiceOrderNos(n) {
+    if (Array.isArray(n.orderNos) && n.orderNos.length) return n.orderNos.slice();
+    var matches = String(n.content || "").match(/\d{10,}/g);
+    return matches || [];
+  }
+
+  function noticeInvoiceOrders(n) {
+    return ordersByNos(noticeInvoiceOrderNos(n));
+  }
+
+  function noticeTypeMeta(n) {
+    var typeMap = {
+      invoice: ["notice-type--invoice", "invoice", "发票申请"],
+      expire: ["notice-type--expire", "clock", "到期提醒"],
+      count: ["notice-type--count", "warn", "次数不足"],
+      balance: ["notice-type--balance", "wallet", "余额不足"]
+    };
+    return typeMap[n.type] || ["notice-type--expire", "bell", n.title || "消息通知"];
+  }
+
+  function noticeInvoiceActionHtml(n, index) {
+    if (n.type !== "invoice") return "";
+    var orders = noticeInvoiceOrders(n);
+    if (!orders.length) return "";
+    return (
+      '<button type="button" class="btn btn--sm notice-invoice-action" data-notice-invoice="' + index + '">' +
+      icon("chevron") +
+      "去处理" +
+      "</button>"
+    );
+  }
+
+  function markNoticeRead(n) {
+    if (n) n.read = true;
+  }
+
+  function openNoticeDetail(n) {
+    markNoticeRead(n);
+    render();
+    var mask = openModal({
+      title: n.title,
+      body:
+        "<p style='line-height:1.8;color:var(--text-2);font-size:14px'>" +
+        esc(n.content) +
+        "</p>" +
+        '<p style="margin-top:12px;font-size:12px;color:var(--text-3)">' +
+        esc(n.time) +
+        "</p>",
+      footer: '<button class="btn btn--primary" data-ok>知道了</button>'
+    });
+    mask.querySelector("[data-ok]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+  }
+
+  function openNoticeInvoiceFlow(n) {
+    var orderNos = noticeInvoiceOrderNos(n);
+    if (!orderNos.length) {
+      toast("未找到关联订单");
+      return;
+    }
+    markNoticeRead(n);
+    state.filter["order/list"] = { orderNos: orderNos };
+    state.page["order/list"] = 1;
+    state.orderNoticeInvoice = { orderNos: orderNos };
+    currentRoute = "order/list";
+    syncRouteHash(currentRoute);
+    render();
   }
 
   function accountKey(a) {
@@ -9547,25 +9885,22 @@ window.App = (function () {
         '<div class="card"><div class="notice-list">' +
         D.notices
           .map(function (n, i) {
-            var typeMap = {
-              invoice: ["notice-type--invoice", "invoice", "发票申请"],
-              expire: ["notice-type--expire", "clock", "到期提醒"],
-              count: ["notice-type--count", "warn", "次数不足"],
-              balance: ["notice-type--balance", "wallet", "余额不足"]
-            };
-            var tm = typeMap[n.type];
+            var tm = noticeTypeMeta(n);
+            var title = n.title || tm[2];
             return (
               '<div class="notice-item' + (n.read ? "" : " unread") + '" data-notice="' + i + '">' +
               '<div class="notice-type ' + tm[0] + '">' + icon(tm[1]) + "</div>" +
               '<div class="notice-main">' +
               '<div class="notice-title-row">' +
               (!n.read ? '<span class="unread-dot"></span>' : "") +
-              '<span class="notice-title">' + esc(tm[2]) + "</span>" +
+              '<span class="notice-title">' + esc(title) + "</span>" +
               "<span>" + tag(n.read ? "已读" : "未读") + "</span>" +
               "</div>" +
               '<div class="notice-content">' + esc(n.content) + "</div>" +
               '<div class="notice-time">' + esc(n.time) + "</div>" +
-              "</div></div>"
+              "</div>" +
+              '<div class="notice-actions">' + noticeInvoiceActionHtml(n, i) + "</div>" +
+              "</div>"
             );
           })
           .join("") +
@@ -9573,22 +9908,20 @@ window.App = (function () {
       return html;
     },
     after: function () {
+      app.querySelectorAll("[data-notice-invoice]").forEach(function (btn) {
+        btn.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var i = parseInt(btn.getAttribute("data-notice-invoice"), 10);
+          var n = D.notices[i];
+          if (n) openNoticeInvoiceFlow(n);
+        });
+      });
       app.querySelectorAll("[data-notice]").forEach(function (el) {
         el.addEventListener("click", function () {
           var i = parseInt(el.getAttribute("data-notice"), 10);
           var n = D.notices[i];
-          n.read = true;
-          render();
-          openModal({
-            title: n.title,
-            body: "<p style='line-height:1.8;color:var(--text-2);font-size:14px'>" + esc(n.content) + "</p>" +
-              '<p style="margin-top:12px;font-size:12px;color:var(--text-3)">' + esc(n.time) + "</p>",
-            footer: '<button class="btn btn--primary" data-ok>知道了</button>'
-          });
-          var mask = modalRoot.lastElementChild;
-          mask.querySelector("[data-ok]").addEventListener("click", function () {
-            closeModal(mask);
-          });
+          if (n) openNoticeDetail(n);
         });
       });
       var del = document.getElementById("btn-del-read");

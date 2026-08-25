@@ -2408,6 +2408,47 @@ table.table {
   height: 12px;
 }
 
+.order-linked-filter {
+  min-height: 32px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  background: var(--primary-weak);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.order-linked-filter b {
+  font-weight: 600;
+}
+
+.order-linked-filter button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.order-linked-filter button:hover {
+  background: rgba(22, 119, 255, 0.12);
+}
+
+.order-linked-filter svg {
+  width: 12px;
+  height: 12px;
+}
+
 /* ============ 标签 ============ */
 .tag {
   display: inline-flex;
@@ -5030,6 +5071,30 @@ table.table {
   min-width: 0;
 }
 
+.notice-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+}
+
+.notice-invoice-action {
+  gap: 4px;
+  border-color: var(--primary);
+  color: var(--primary);
+  background: #fff;
+}
+
+.notice-invoice-action:hover {
+  background: var(--primary-weak);
+}
+
+.notice-invoice-action svg {
+  width: 13px;
+  height: 13px;
+}
+
 .notice-title-row {
   display: flex;
   align-items: center;
@@ -6328,6 +6393,29 @@ table.table {
   font-style: normal;
 }
 
+.order-invoice-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.order-invoice-merge-btn {
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.order-invoice-merge-btn span {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.order-invoice-merge-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
 .order-invoice-table-wrap {
   overflow: hidden;
 }
@@ -6369,6 +6457,82 @@ table.table {
   color: #ff4d4f;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.order-invoice-order-table .order-invoice-order-total td {
+  background: #f8fafc;
+  font-weight: 600;
+}
+
+.order-invoice-order-table .order-invoice-order-total td:first-child {
+  text-align: right;
+  color: var(--text-1);
+}
+
+.modal--invoice-merge {
+  width: 920px;
+  max-width: calc(100vw - 48px);
+}
+
+.order-invoice-merge-body {
+  padding: 18px 22px 22px;
+}
+
+.order-invoice-merge-tip {
+  margin-bottom: 12px;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.order-invoice-merge-table {
+  table-layout: fixed;
+}
+
+.order-invoice-merge-table th,
+.order-invoice-merge-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.order-invoice-merge-table th:nth-child(1),
+.order-invoice-merge-table td:nth-child(1) {
+  width: 46px;
+  text-align: center;
+}
+
+.order-invoice-merge-table th:nth-child(2),
+.order-invoice-merge-table td:nth-child(2) {
+  width: 26%;
+}
+
+.order-invoice-merge-table th:nth-child(3),
+.order-invoice-merge-table td:nth-child(3) {
+  width: 17%;
+}
+
+.order-invoice-merge-table th:nth-child(4),
+.order-invoice-merge-table td:nth-child(4) {
+  width: 14%;
+}
+
+.order-invoice-merge-table th:nth-child(5),
+.order-invoice-merge-table td:nth-child(5) {
+  width: 15%;
+}
+
+.order-invoice-merge-table th:nth-child(6),
+.order-invoice-merge-table td:nth-child(6) {
+  width: 28%;
+}
+
+.order-invoice-merge-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--primary);
+  cursor: pointer;
 }
 
 .order-invoice-extra-grid {

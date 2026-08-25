@@ -472,6 +472,48 @@ window.APP_DATA = (function () {
     return y.time < x.time ? -1 : 1;
   });
 
+  var pendingInvoiceOrders = orders
+    .filter(function (o) {
+      return o.userId === SAMPLE_ORDER_USER_ID && o.invoice === "申请中";
+    })
+    .slice(0, 3);
+  var issuedInvoiceOrders = orders
+    .filter(function (o) {
+      return o.userId === SAMPLE_ORDER_USER_ID && o.invoice === "已开票";
+    })
+    .slice(0, 2);
+  function applyInvoiceGroup(list, groupId, company, issued) {
+    list.forEach(function (o) {
+      o.invoice = issued ? "已开票" : "申请中";
+      o.invoiceGroupId = groupId;
+      o.invoiceCompany = company;
+      o.invoiceTaxNo = "91330106MA2KQCT15H";
+      o.invoiceFormat = "PDF格式";
+      o.invoiceRemark = list.length > 1 ? "用户提交多笔订单合并开票申请，请统一开具一张发票。" : "--";
+      if (issued) {
+        o.invoiceTime = "2026-07-08 10:18:36";
+        o.invoiceFileNames = ["合并订单电子发票.pdf", "发票明细清单.ofd"];
+        o.invoiceFileName = o.invoiceFileNames[0];
+      }
+    });
+  }
+  applyInvoiceGroup(pendingInvoiceOrders, "INV-REQ-20260706-001", "杭州云图数据服务有限公司", false);
+  applyInvoiceGroup(issuedInvoiceOrders, "INV-REQ-20260704-002", "北京笃威尔数字技术有限公司", true);
+  var extraMergeInvoiceOrder = orders.find(function (o) {
+    return (
+      o.userId === SAMPLE_ORDER_USER_ID &&
+      o.invoice === "申请中" &&
+      pendingInvoiceOrders.indexOf(o) < 0
+    );
+  });
+  if (extraMergeInvoiceOrder) {
+    extraMergeInvoiceOrder.invoice = "申请中";
+    extraMergeInvoiceOrder.invoiceCompany = "杭州云图数据服务有限公司";
+    extraMergeInvoiceOrder.invoiceTaxNo = "91330106MA2KQCT15H";
+    extraMergeInvoiceOrder.invoiceFormat = "PDF格式";
+    extraMergeInvoiceOrder.invoiceRemark = "用户后续补充提交的同抬头发票申请，可与前序订单合并开具。";
+  }
+
   /* ---------- 账号 / 角色 ---------- */
   var accounts = [
     { account: "admin", name: "若依", phone: "16533333333", role: "超级管理员", status: "正常", time: "2024-03-01 14:58:40" },
@@ -565,9 +607,42 @@ window.APP_DATA = (function () {
     {
       type: "invoice",
       title: "发票申请",
-      content: "北京笃威尔数字技术有限公司的【订单2026070221687867338】申请开具电子发票，请尽快处理。",
+      content:
+        "杭州云图数据服务有限公司提交了" +
+        pendingInvoiceOrders.length +
+        "笔订单合并开具电子发票申请，关联订单：" +
+        pendingInvoiceOrders
+          .map(function (o) {
+            return o.no;
+          })
+          .join("、") +
+        "，请尽快处理。",
       time: "2026-07-06 13:55:31",
-      read: false
+      read: false,
+      orderNos: pendingInvoiceOrders.map(function (o) {
+        return o.no;
+      }),
+      invoiceGroupId: "INV-REQ-20260706-001"
+    },
+    {
+      type: "invoice",
+      title: "发票申请",
+      content:
+        "北京笃威尔数字技术有限公司的" +
+        issuedInvoiceOrders.length +
+        "笔合并订单已完成发票回执，关联订单：" +
+        issuedInvoiceOrders
+          .map(function (o) {
+            return o.no;
+          })
+          .join("、") +
+        "。",
+      time: "2026-07-04 15:22:10",
+      read: true,
+      orderNos: issuedInvoiceOrders.map(function (o) {
+        return o.no;
+      }),
+      invoiceGroupId: "INV-REQ-20260704-002"
     },
     {
       type: "expire",
@@ -722,7 +797,7 @@ window.APP_DATA = (function () {
           { title: "角色管理", route: "admin/role" }
         ]
       },
-      { title: "消息通知", route: "notice", badge: 1, icon: "bell" }
+      { title: "消息通知", route: "notice", icon: "bell" }
     ],
     user: { account: "admin", name: "管理员", initials: "管" },
     users: users,

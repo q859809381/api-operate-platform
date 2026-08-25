@@ -575,11 +575,13 @@ window.App = (function () {
       '<header class="topbar">' +
       '<div class="breadcrumb">' + bc + "</div>" +
       '<div class="topbar-right">' +
-      '<div class="topbar-search">' + icon("search") + '<input placeholder="搜索菜单 / 用户 / 订单编号"></div>' +
       '<div class="user-menu" id="user-menu">' +
       '<span class="avatar">' + esc(state.user.name.slice(0, 1)) + "</span>" +
       '<span class="user-name">' + esc(state.user.name) + "</span>" +
-      '<span style="color:var(--text-3);display:inline-flex">' + icon("chevronDown") + "</span></div>" +
+      '<span class="user-menu-caret">' + icon("chevronDown") + "</span>" +
+      '<div class="user-dropdown" data-user-dropdown>' +
+      '<button type="button" class="user-dropdown-item" data-user-logout>' + icon("logout") + "<span>退出登录</span></button>" +
+      "</div></div>" +
       "</div></header>"
     );
   }
@@ -612,28 +614,15 @@ window.App = (function () {
     if (um) {
       um.addEventListener("click", function (e) {
         e.stopPropagation();
-        var mask = openModal({
-          title: "账号信息",
-          size: "modal--sm",
-          body:
-            '<div class="desc-grid" style="padding:8px 0">' +
-            '<div class="desc-item"><div class="k">当前账号</div><div class="v">' + esc(state.user.account) + "</div></div>" +
-            '<div class="desc-item"><div class="k">角色</div><div class="v">超级管理员</div></div>' +
-            '<div class="desc-item"><div class="k">登录时间</div><div class="v">2026-08-06 14:30</div></div>' +
-            '<div class="desc-item"><div class="k">登录 IP</div><div class="v">10.20.30.40</div></div>' +
-            "</div>",
-          footer:
-            '<button class="btn btn--ghost" data-cancel>取消</button>' +
-            '<button class="btn btn--danger" id="logout-btn">' + icon("logout") + "安全退出</button>"
-        });
-        mask.querySelector("[data-cancel]").addEventListener("click", function () {
-          closeModal(mask);
-        });
-        mask.querySelector("#logout-btn").addEventListener("click", function () {
+        if (e.target.closest("[data-user-logout]")) {
           state.user = null;
-          closeModal(mask);
+          try {
+            sessionStorage.removeItem("op_admin");
+          } catch (err) {}
           render();
-        });
+          return;
+        }
+        um.classList.toggle("open");
       });
     }
   }
@@ -9948,6 +9937,9 @@ window.App = (function () {
     document.addEventListener("click", function () {
       app.querySelectorAll(".more-menu.show").forEach(function (m) {
         m.classList.remove("show");
+      });
+      app.querySelectorAll(".user-menu.open").forEach(function (m) {
+        m.classList.remove("open");
       });
       closeThfMenus();
       if (state.filter["message/push"]) state.filter["message/push"].methodMenuOpen = false;

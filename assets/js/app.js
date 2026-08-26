@@ -275,6 +275,117 @@ window.App = (function () {
     });
   }
 
+  var overflowTooltipEl = null;
+  var activeOverflowTarget = null;
+
+  function ensureOverflowTooltip() {
+    if (!overflowTooltipEl) {
+      overflowTooltipEl = document.createElement("div");
+      overflowTooltipEl.className = "overflow-tooltip";
+      overflowTooltipEl.setAttribute("role", "tooltip");
+      overflowTooltipEl.hidden = true;
+      document.body.appendChild(overflowTooltipEl);
+    }
+    return overflowTooltipEl;
+  }
+
+  function overflowTargetText(target) {
+    var text = target.getAttribute("data-full-text");
+    if (text == null) text = target.textContent || "";
+    return String(text).replace(/\s+/g, " ").trim();
+  }
+
+  function isOverflowTarget(target) {
+    return target.scrollWidth > target.clientWidth + 1 || target.scrollHeight > target.clientHeight + 1;
+  }
+
+  function findOverflowTarget(node) {
+    if (!node || node.nodeType !== 1) return null;
+    var explicit = node.closest("[data-full-text]");
+    if (explicit && (app.contains(explicit) || modalRoot.contains(explicit))) return explicit;
+
+    var cell = node.closest("table.table tbody td");
+    if (!cell || !(app.contains(cell) || modalRoot.contains(cell))) return null;
+    if (cell.querySelector("button, input, select, textarea, .ops, .more-menu, .link--icon")) return null;
+    return cell;
+  }
+
+  function positionOverflowTooltip(target) {
+    var tip = ensureOverflowTooltip();
+    var rect = target.getBoundingClientRect();
+    var gap = 8;
+    var pad = 8;
+
+    tip.style.left = "0px";
+    tip.style.top = "0px";
+    tip.hidden = false;
+
+    var width = tip.offsetWidth;
+    var height = tip.offsetHeight;
+    var left = Math.min(Math.max(pad, rect.left), Math.max(pad, window.innerWidth - width - pad));
+    var top = rect.bottom + gap;
+    if (top + height > window.innerHeight - pad) {
+      top = Math.max(pad, rect.top - height - gap);
+    }
+
+    tip.style.left = Math.round(left) + "px";
+    tip.style.top = Math.round(top) + "px";
+  }
+
+  function showOverflowTooltip(target) {
+    if (!target || !document.body.contains(target) || !isOverflowTarget(target)) return;
+    var text = overflowTargetText(target);
+    if (!text || text === "-") return;
+    activeOverflowTarget = target;
+    var tip = ensureOverflowTooltip();
+    tip.textContent = text;
+    tip.classList.add("show");
+    tip.style.visibility = "hidden";
+    positionOverflowTooltip(target);
+    tip.style.visibility = "";
+  }
+
+  function hideOverflowTooltip() {
+    activeOverflowTarget = null;
+    if (!overflowTooltipEl) return;
+    overflowTooltipEl.classList.remove("show");
+    overflowTooltipEl.hidden = true;
+  }
+
+  function refreshOverflowTooltip() {
+    if (!activeOverflowTarget || !document.body.contains(activeOverflowTarget)) {
+      hideOverflowTooltip();
+      return;
+    }
+    if (!isOverflowTarget(activeOverflowTarget)) {
+      hideOverflowTooltip();
+      return;
+    }
+    positionOverflowTooltip(activeOverflowTarget);
+  }
+
+  function bindOverflowTooltips(root) {
+    if (!root || root.getAttribute("data-overflow-tooltip-root") === "1") return;
+    root.setAttribute("data-overflow-tooltip-root", "1");
+    root.addEventListener("mouseover", function (e) {
+      var target = findOverflowTarget(e.target);
+      if (!target || target === activeOverflowTarget) return;
+      showOverflowTooltip(target);
+    });
+    root.addEventListener("mouseout", function (e) {
+      if (!activeOverflowTarget) return;
+      var target = findOverflowTarget(e.target);
+      if (target !== activeOverflowTarget) return;
+      if (e.relatedTarget && activeOverflowTarget.contains(e.relatedTarget)) return;
+      hideOverflowTooltip();
+    });
+    root.addEventListener("focusin", function (e) {
+      var target = findOverflowTarget(e.target);
+      if (target) showOverflowTooltip(target);
+    });
+    root.addEventListener("focusout", hideOverflowTooltip);
+  }
+
   function pagination(route, total, pageSize) {
     pageSize = pageSize || 10;
     var cur = state.page[route] || 1;
@@ -484,6 +595,7 @@ window.App = (function () {
     bindTopbar();
     if (r && r.after) r.after(route);
     bindDateRangePickers(app);
+    bindOverflowTooltips(app);
   }
 
   function syncRouteHash(route) {
@@ -869,6 +981,7 @@ window.App = (function () {
     }
     if (f.sales) {
       rows = rows.filter(function (u) {
+        if (f.sales === "未分配") return !userSalesAssigned(u);
         return u.sales === f.sales;
       });
     }
@@ -893,6 +1006,84 @@ window.App = (function () {
       });
     }
     return { rows: rows, total: rows.length };
+  }
+
+  function userSalesAssigned(u) {
+    return !!(u && u.sales && u.sales !== "-");
+  }
+
+  function accountAssigneeLabel(a) {
+    if (!a) return "";
+    return a.name && a.name !== a.account ? a.name + "（" + a.account + "）" : a.account;
+  }
+
+  function accountAssigneeOptions() {
+    return D.accounts.map(function (a) {
+      return {
+        value: a.account,
+        label: accountAssigneeLabel(a),
+        name: a.name || a.account
+      };
+    });
+  }
+
+  function userSalesAccount(u) {
+    if (!u) return "";
+    if (u.salesAccount) return u.salesAccount;
+    var matched = D.accounts.find(function (a) {
+      return a.name === u.sales || a.account === u.sales;
+    });
+    return matched ? matched.account : "";
+  }
+
+  function userSalesFilterOptions() {
+    var seen = { "未分配": true };
+    var items = ["未分配"];
+    D.users.forEach(function (u) {
+      if (!userSalesAssigned(u) || seen[u.sales]) return;
+      seen[u.sales] = true;
+      items.push(u.sales);
+    });
+    D.accounts.forEach(function (a) {
+      var name = a.name || a.account;
+      if (seen[name]) return;
+      seen[name] = true;
+      items.push(name);
+    });
+    return items;
+  }
+
+  function userSalesCellHtml(u) {
+    var assigned = userSalesAssigned(u);
+    var value = assigned ? esc(u.sales) : "未分配";
+    var fullText = assigned ? u.sales : "未分配";
+    var title = assigned ? "变更分配" : "分配管理员";
+    return (
+      '<span class="user-sales-cell' + (assigned ? "" : " is-unassigned") + '">' +
+      '<button type="button" class="user-sales-action" data-sales-assign="' + u.id + '" title="' + title + '" aria-label="' + title + '">' +
+      icon(assigned ? "edit" : "plus") +
+      "</button>" +
+      '<span class="user-sales-name" data-full-text="' + esc(fullText) + '">' + value + "</span></span>"
+    );
+  }
+
+  function salesAssignOptions(u) {
+    var currentAccount = userSalesAccount(u);
+    var opts = [];
+    if (userSalesAssigned(u) && !currentAccount) {
+      opts.push({ value: "__current__", label: "当前：" + u.sales + "（原分配）" });
+    }
+    opts.push({ value: "", label: "未分配" });
+    accountAssigneeOptions().forEach(function (item) {
+      var account = D.accounts.find(function (a) {
+        return a.account === item.value;
+      });
+      opts.push({
+        value: item.value,
+        label: item.label + (account && account.status === "停用" ? "（停用）" : "")
+      });
+    });
+    return opts;
   }
 
   function userOrders(u) {
@@ -1449,7 +1640,7 @@ window.App = (function () {
       '<th class="th-filter">' + thFilterHtml("trial", "试用用户", ["是", "否"], f.trial) + "</th>" +
       "<th>客户名称</th><th>回访记录</th>" +
       '<th class="th-filter">' + thFilterHtml("mark", "客户标记", MARK_SETTINGS, f.mark) + "</th>" +
-      '<th class="th-filter">' + thFilterHtml("sales", "销售分配", ["贺桂良", "蒋利", "刘浩"], f.sales) + "</th>" +
+      '<th class="th-filter">' + thFilterHtml("sales", "销售分配", userSalesFilterOptions(), f.sales) + "</th>" +
       '<th class="sortable" data-sort="trialTime">开通试用时间' + sortInd("trialTime") + "</th>" +
       '<th class="sortable" data-sort="regTime">账号注册时间' + sortInd("regTime") + "</th>" +
       "<th>账号状态</th><th>操作</th>" +
@@ -1475,7 +1666,7 @@ window.App = (function () {
         "<td>" + (u.customer ? esc(u.customer) : "-") + "</td>" +
         "<td>" + (u.followup ? esc(u.followup) : "-") + "</td>" +
         "<td>" + (u.mark !== "-" ? tag(u.mark) : "-") + "</td>" +
-        "<td>" + (u.sales !== "-" ? esc(u.sales) : "-") + "</td>" +
+        "<td>" + userSalesCellHtml(u) + "</td>" +
         "<td>" + esc(u.trialTime) + "</td>" +
         "<td>" + esc(u.regTime) + "</td>" +
         "<td>" + tag(u.status) + "</td>" +
@@ -1694,6 +1885,16 @@ window.App = (function () {
           toggleUserExpand(id);
         });
       });
+      app.querySelectorAll("[data-sales-assign]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var u = D.users.find(function (x) {
+            return x.id === parseInt(el.getAttribute("data-sales-assign"), 10);
+          });
+          if (u) openSalesAssignModal(u);
+        });
+      });
       app.querySelectorAll("[data-follow]").forEach(function (el) {
         el.addEventListener("click", function () {
           var u = D.users.find(function (x) {
@@ -1847,6 +2048,64 @@ window.App = (function () {
       d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
       " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds())
     );
+  }
+
+  function openSalesAssignModal(u) {
+    var current = userSalesAccount(u) || (userSalesAssigned(u) ? "__current__" : "");
+    var mask = openModal({
+      title: "分配管理员",
+      size: "modal--sales-assign",
+      body:
+        '<div class="sales-assign-form">' +
+        '<div class="sales-assign-user">' +
+        '<span>用户ID：' + esc(u.id) + "</span>" +
+        '<span>账号/手机号：' + esc(u.account) + "</span>" +
+        "</div>" +
+        '<div class="sales-assign-note">' +
+        '<span class="sales-assign-note-icon">' + icon("shield") + "</span>" +
+        '<div><b>权限说明</b><p>被分配为该用户销售的管理员，登录运营端后才可查看该用户相关数据；生效范围包括用户管理-用户列表、用户管理-调用列表、订单管理、消息通知。</p></div>' +
+        "</div>" +
+        '<label class="sales-assign-row">' +
+        '<span>当前分配</span>' +
+        '<b class="' + (userSalesAssigned(u) ? "" : "is-unassigned") + '">' + esc(userSalesAssigned(u) ? u.sales : "未分配") + "</b>" +
+        "</label>" +
+        '<label class="sales-assign-row">' +
+        '<span>分配管理员</span>' +
+        '<select class="select" data-sales-select>' + selectRequiredOptions(salesAssignOptions(u), current) + "</select>" +
+        "</label>" +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-save>确定</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-save]").addEventListener("click", function () {
+      var select = mask.querySelector("[data-sales-select]");
+      var val = select ? select.value : "";
+      if (val === "__current__") {
+        closeModal(mask);
+        return;
+      }
+      if (!val) {
+        u.sales = "-";
+        delete u.salesAccount;
+      } else {
+        var account = D.accounts.find(function (a) {
+          return a.account === val;
+        });
+        if (!account) {
+          toast("请选择有效管理员");
+          return;
+        }
+        u.salesAccount = account.account;
+        u.sales = account.name || account.account;
+      }
+      closeModal(mask);
+      toast("分配已更新");
+      renderKeepUserTableScroll();
+    });
   }
 
   function openFollowModal(u) {
@@ -9935,6 +10194,7 @@ window.App = (function () {
       }
     } catch (e) {}
     document.addEventListener("click", function () {
+      hideOverflowTooltip();
       app.querySelectorAll(".more-menu.show").forEach(function (m) {
         m.classList.remove("show");
       });
@@ -9944,6 +10204,8 @@ window.App = (function () {
       closeThfMenus();
       if (state.filter["message/push"]) state.filter["message/push"].methodMenuOpen = false;
     });
+    bindOverflowTooltips(app);
+    bindOverflowTooltips(modalRoot);
     var hash = location.hash.replace(/^#\/?/, "");
     if (hash && ROUTES[hash]) {
       currentRoute = hash;
@@ -9959,8 +10221,10 @@ window.App = (function () {
       }
     });
     window.addEventListener("resize", function () {
+      hideOverflowTooltip();
       if (currentRoute === "user/list") syncOrderExpandPanels();
     });
+    window.addEventListener("scroll", refreshOverflowTooltip, true);
   }
 
   boot();

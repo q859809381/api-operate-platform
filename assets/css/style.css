@@ -1703,11 +1703,32 @@ table.table {
 .message-scope-toolbar {
   padding: 10px 14px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   border-bottom: 1px solid var(--line);
   background: #fff;
+}
+
+.message-scope-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.message-scope-filter-row--search .message-scope-search {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.message-scope-filter-row--actions {
+  justify-content: space-between;
+}
+
+.message-scope-filter-row--actions > .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .message-scope-filters {
@@ -1715,13 +1736,13 @@ table.table {
   align-items: center;
   flex-wrap: nowrap;
   gap: 8px;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .message-scope-search {
   position: relative;
-  flex: 1 1 210px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -1818,6 +1839,135 @@ table.table {
 .message-scope-type-option input {
   margin: 0;
   accent-color: var(--primary);
+}
+
+.message-scope-api-filter {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.message-scope-api-trigger {
+  height: 30px;
+  width: 136px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.message-scope-api-trigger > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-scope-api-trigger:hover,
+.message-scope-api-trigger:focus,
+.message-scope-api-filter.active .message-scope-api-trigger {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-weak);
+}
+
+.message-scope-api-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.message-scope-api-actions svg,
+.message-scope-api-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+.message-scope-api-clear {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+
+.message-scope-api-clear[hidden] {
+  display: none;
+}
+
+.message-scope-api-clear:hover {
+  background: rgba(22, 119, 255, 0.12);
+  color: var(--primary);
+}
+
+.message-scope-api-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 70;
+  width: 286px;
+  max-height: 322px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: var(--shadow-pop);
+  overflow-y: auto;
+}
+
+.message-scope-api-menu.show {
+  display: block;
+}
+
+.message-scope-api-cat {
+  padding: 8px 8px 5px;
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.message-scope-api-option {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.message-scope-api-option:hover,
+.message-scope-api-option.active {
+  background: var(--primary-weak);
+  color: var(--primary);
+}
+
+.message-scope-api-option input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.message-scope-api-option span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .message-scope-table-wrap {

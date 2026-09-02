@@ -306,6 +306,7 @@ window.App = (function () {
 
     var cell = node.closest("table.table tbody td");
     if (!cell || !(app.contains(cell) || modalRoot.contains(cell))) return null;
+    if (cell.classList.contains("message-content-cell") || cell.querySelector(".message-content-popover")) return null;
     if (cell.querySelector("button, input, select, textarea, .ops, .more-menu, .link--icon")) return null;
     return cell;
   }
@@ -6133,6 +6134,7 @@ window.App = (function () {
     state.messageCreateScope = {
       type: "",
       types: [],
+      api: message.targetApiName ? "name:" + message.targetApiName : (message.targetApi || ""),
       keyword: "",
       selected: selected,
       view: "select"
@@ -6734,7 +6736,8 @@ window.App = (function () {
       templateValues: Object.assign({}, state.smsCreateVars),
       content: smsTemplateContent(template, state.smsCreateVars),
       targetUserIds: pushScopeSelectedIds(),
-      targetCount: pushScopeSelectedUsers().length
+      targetCount: pushScopeSelectedUsers().length,
+      targetApiName: pushScopeSelectedApiName()
     };
   }
 
@@ -6756,6 +6759,7 @@ window.App = (function () {
       '<div class="message-preview-meta">' +
       '<span>' + esc(payload.templateName) + "</span>" +
       '<span>发送范围：' + payload.targetCount + " 位用户</span>" +
+      (payload.targetApiName ? '<span>指定接口：' + esc(payload.targetApiName) + "</span>" : "") +
       (sendTimeText ? '<span>' + esc(sendTimeText) + "</span>" : "") +
       "</div>" +
       '<div class="message-preview-title">短信内容</div>' +
@@ -6801,6 +6805,7 @@ window.App = (function () {
       content: payload.content,
       templateName: payload.templateName,
       templateValues: Object.assign({}, payload.templateValues || {}),
+      targetApiName: payload.targetApiName || "",
       targetUserIds: (payload.targetUserIds || []).slice(),
       targetCount: targetCount,
       pushType: isScheduled ? "定时推送" : "即时推送",
@@ -6901,9 +6906,10 @@ window.App = (function () {
       pushScopeUsers().forEach(function (u) {
         selected[String(u.id)] = true;
       });
-      state.messageCreateScope = { type: "", types: [], keyword: "", selected: selected, view: "select" };
+      state.messageCreateScope = { type: "", types: [], api: "", keyword: "", selected: selected, view: "select" };
     }
     if (!state.messageCreateScope.view) state.messageCreateScope.view = "select";
+    if (state.messageCreateScope.api == null) state.messageCreateScope.api = "";
     if (!Array.isArray(state.messageCreateScope.types)) {
       state.messageCreateScope.types = state.messageCreateScope.type ? [state.messageCreateScope.type] : [];
     }
@@ -6918,6 +6924,7 @@ window.App = (function () {
     var scope = pushScopeState();
     scope.view = view === "selected" ? "selected" : "select";
     scope.typeMenuOpen = false;
+    scope.apiMenuOpen = false;
   }
 
   function pushScopeApplyFilter(rows) {
@@ -6927,6 +6934,16 @@ window.App = (function () {
     if (types.length) {
       rows = rows.filter(function (u) {
         return types.indexOf(u.type) >= 0;
+      });
+    }
+    var apiMeta = pushScopeApiFilterMeta(scope.api);
+    if (apiMeta.type === "name") {
+      rows = rows.filter(function (u) {
+        return pushScopeUserHasApi(u, apiMeta.value);
+      });
+    } else if (apiMeta.type === "cat") {
+      rows = rows.filter(function (u) {
+        return pushScopeUserHasApiCategory(u, apiMeta.value);
       });
     }
     if (keyword) {
@@ -6965,7 +6982,7 @@ window.App = (function () {
 
   function pushScopeTypeFilterHtml(scope) {
     var selectedTypes = scope.types || [];
-    var types = ["付费用户", "试用用户", "普通用户", "内部用户"];
+    var types = ["付费用户", "试用用户", "普通用户"];
     var typeOptions = types
       .map(function (type) {
         var checked = selectedTypes.indexOf(type) >= 0;
@@ -6983,6 +7000,102 @@ window.App = (function () {
     return typeFilter;
   }
 
+  function pushScopeApiFilterMeta(raw) {
+    var meta = invokeApiFilterMeta(raw);
+    if (!meta.type) return { type: "", value: "", label: "全部接口" };
+    return meta;
+  }
+
+  function pushScopeUserHasApi(u, apiName) {
+    if (!u || !apiName) return true;
+    var uid = String(u.id);
+    var hasOrder = (D.orders || []).some(function (o) {
+      return String(o.userId) === uid && Array.isArray(o.interfaces) && o.interfaces.indexOf(apiName) >= 0;
+    });
+    if (hasOrder) return true;
+    var invokeData = D.invokeData || {};
+    return Object.keys(invokeData).some(function (key) {
+      return (invokeData[key] || []).some(function (row) {
+        return String(row.userId) === uid && row.interfaceName === apiName;
+      });
+    });
+  }
+
+  function pushScopeUserHasApiCategory(u, category) {
+    if (!category) return true;
+    return (D.apis || []).some(function (api) {
+      return api.category === category && pushScopeUserHasApi(u, api.name);
+    });
+  }
+
+  function pushScopeApiCategories() {
+    var seen = {};
+    var cats = [];
+    (D.apiCategories || []).forEach(function (cat) {
+      if (!seen[cat]) {
+        seen[cat] = true;
+        cats.push(cat);
+      }
+    });
+    (D.apis || []).forEach(function (api) {
+      if (api.category && !seen[api.category]) {
+        seen[api.category] = true;
+        cats.push(api.category);
+      }
+    });
+    return cats.filter(function (cat) {
+      return (D.apis || []).some(function (api) {
+        return api.category === cat;
+      });
+    });
+  }
+
+  function pushScopeApiTreeHtml(selected) {
+    var selectedMeta = pushScopeApiFilterMeta(selected);
+    return pushScopeApiCategories()
+      .map(function (cat) {
+        var leaves = (D.apis || [])
+          .filter(function (api) {
+            return api.category === cat;
+          })
+          .map(function (api) {
+            var value = "name:" + api.name;
+            var active = selectedMeta.type === "name" && selectedMeta.value === api.name;
+            return (
+              '<label class="message-scope-api-option' + (active ? " active" : "") + '" data-scope-api-opt="' + esc(value) + '">' +
+              '<input type="radio" name="message-scope-api"' + (active ? " checked" : "") + ">" +
+              '<span>' + esc(api.name) + "</span></label>"
+            );
+          })
+          .join("");
+        return '<div class="message-scope-api-cat"><span>' + esc(cat) + "</span></div>" + leaves;
+      })
+      .join("");
+  }
+
+  function pushScopeApiFilterHtml(scope) {
+    var selected = scope.api || "";
+    var selectedMeta = pushScopeApiFilterMeta(selected);
+    return (
+      '<div class="message-scope-api-filter' + (selected ? " active" : "") + '" data-scope-api-filter>' +
+      '<button type="button" class="message-scope-api-trigger" data-scope-api-trigger title="筛选接口">' +
+      '<span>' + esc(selectedMeta.label) + "</span>" +
+      '<span class="message-scope-api-actions">' +
+      '<span class="message-scope-api-clear" data-scope-api-clear' + (selected ? "" : " hidden") + '>' + icon("close") + "</span>" +
+      icon("chevronDown") +
+      "</span></button>" +
+      '<div class="message-scope-api-menu' + (scope.apiMenuOpen ? " show" : "") + '" data-scope-api-menu>' +
+      '<label class="message-scope-api-option' + (!selected ? " active" : "") + '" data-scope-api-opt=""><input type="radio" name="message-scope-api"' + (!selected ? " checked" : "") + "><span>全部接口</span></label>" +
+      pushScopeApiTreeHtml(selected) +
+      "</div></div>"
+    );
+  }
+
+  function pushScopeSelectedApiName() {
+    var meta = pushScopeApiFilterMeta(pushScopeState().api);
+    return meta.type === "name" ? meta.value : "";
+  }
+
   function pushScopeKeywordHtml(scope) {
     return (
       '<label class="message-scope-search">' +
@@ -6992,6 +7105,17 @@ window.App = (function () {
     );
   }
 
+  function pushScopeToolbarHtml(scope, actionHtml, extraClass) {
+    return (
+      '<div class="message-scope-toolbar' + (extraClass ? " " + extraClass : "") + '">' +
+      '<div class="message-scope-filter-row message-scope-filter-row--search">' + pushScopeKeywordHtml(scope) + "</div>" +
+      '<div class="message-scope-filter-row message-scope-filter-row--actions">' +
+      '<div class="message-scope-filters">' + pushScopeTypeFilterHtml(scope) + pushScopeApiFilterHtml(scope) + "</div>" +
+      (actionHtml || "") +
+      "</div>" +
+      "</div>"
+    );
+  }
   function pushScopeSelectBodyHtml(scope, rows, selectedUsers, allVisible, someVisible) {
     var body = rows.length
       ? rows
@@ -7010,11 +7134,8 @@ window.App = (function () {
           .join("")
       : '<tr><td colspan="5"><div class="table-empty">暂无可选用户</div></td></tr>';
     return (
-      '<div class="message-scope-toolbar">' +
-      '<div class="message-scope-filters">' + pushScopeKeywordHtml(scope) + pushScopeTypeFilterHtml(scope) + "</div>" +
-      '<button type="button" class="btn btn--ghost btn--sm" data-scope-import>' + icon("upload") + "从文件导入</button>" +
+      pushScopeToolbarHtml(scope, '<button type="button" class="btn btn--ghost btn--sm" data-scope-import>' + icon("upload") + "从文件导入</button>") +
       '<input type="file" data-scope-import-file accept=".csv,.txt,.xls,.xlsx" hidden>' +
-      "</div>" +
       '<div class="message-scope-table-wrap message-scope-table-wrap--select">' +
       '<table class="table message-scope-table"><thead><tr>' +
       '<th><label class="message-scope-all"><input type="checkbox" data-scope-check-all' + (allVisible ? " checked" : "") + ' data-scope-some="' + (someVisible && !allVisible ? "1" : "") + '"><span>全选</span></label></th>' +
@@ -7043,10 +7164,7 @@ window.App = (function () {
           .join("")
       : '<tr><td colspan="6"><div class="table-empty">暂无符合筛选条件的已选用户</div></td></tr>';
     return (
-      '<div class="message-scope-toolbar message-scope-toolbar--selected">' +
-      '<div class="message-scope-filters">' + pushScopeKeywordHtml(scope) + pushScopeTypeFilterHtml(scope) + "</div>" +
-      '<button type="button" class="btn btn--ghost btn--sm message-scope-clear-btn" data-scope-clear>' + icon("trash") + "清空已选</button>" +
-      "</div>" +
+      pushScopeToolbarHtml(scope, '<button type="button" class="btn btn--ghost btn--sm message-scope-clear-btn" data-scope-clear>' + icon("trash") + "清空已选</button>", "message-scope-toolbar--selected") +
       '<div class="message-scope-table-wrap message-scope-table-wrap--selected">' +
       '<table class="table message-scope-table message-scope-table--selected"><thead><tr>' +
       "<th>序号</th><th>用户ID</th><th>账号/手机号</th><th>用户类型</th><th>客户名称</th><th>操作</th>" +
@@ -7146,6 +7264,7 @@ window.App = (function () {
         if (val === (scope.keyword || "")) return;
         scope.keyword = val;
         scope.typeMenuOpen = false;
+        scope.apiMenuOpen = false;
         pushRenderScopePanel();
       };
       keyword.addEventListener("blur", commitScopeKeyword);
@@ -7163,6 +7282,9 @@ window.App = (function () {
         e.stopPropagation();
         var scope = pushScopeState();
         scope.typeMenuOpen = !scope.typeMenuOpen;
+        scope.apiMenuOpen = false;
+        var apiMenu = panel.querySelector("[data-scope-api-menu]");
+        if (apiMenu) apiMenu.classList.remove("show");
         typeMenu.classList.toggle("show", scope.typeMenuOpen);
       });
       typeMenu.addEventListener("click", function (e) {
@@ -7208,6 +7330,64 @@ window.App = (function () {
         scope.types = types;
         scope.type = types.length === 1 ? types[0] : "";
         scope.typeMenuOpen = true;
+        scope.apiMenuOpen = false;
+        pushRenderScopePanel();
+      });
+    });
+    var apiTrigger = panel.querySelector("[data-scope-api-trigger]");
+    var apiMenu = panel.querySelector("[data-scope-api-menu]");
+    if (apiTrigger && apiMenu) {
+      apiTrigger.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (e.target && e.target.closest("[data-scope-api-clear]")) return;
+        var scope = pushScopeState();
+        scope.apiMenuOpen = !scope.apiMenuOpen;
+        scope.typeMenuOpen = false;
+        var typeMenu = panel.querySelector("[data-scope-type-menu]");
+        if (typeMenu) typeMenu.classList.remove("show");
+        apiMenu.classList.toggle("show", scope.apiMenuOpen);
+      });
+      apiMenu.addEventListener("click", function (e) {
+        e.stopPropagation();
+      });
+      if (!pushBindScopePanel._scopeMenuCloser) {
+        pushBindScopePanel._scopeMenuCloser = function (e) {
+          var activePanel = app.querySelector("[data-message-scope-panel]");
+          var keepOpen =
+            activePanel &&
+            activePanel.contains(e.target) &&
+            e.target.closest("[data-scope-type-trigger], [data-scope-type-menu], [data-scope-api-trigger], [data-scope-api-menu]");
+          if (keepOpen) return;
+          if (state.messageCreateScope) {
+            state.messageCreateScope.typeMenuOpen = false;
+            state.messageCreateScope.apiMenuOpen = false;
+          }
+          document.querySelectorAll("[data-scope-type-menu], [data-scope-api-menu]").forEach(function (menu) {
+            menu.classList.remove("show");
+          });
+        };
+        document.addEventListener("click", pushBindScopePanel._scopeMenuCloser);
+      }
+    }
+    var apiClear = panel.querySelector("[data-scope-api-clear]");
+    if (apiClear) {
+      apiClear.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var scope = pushScopeState();
+        scope.api = "";
+        scope.apiMenuOpen = false;
+        pushRenderScopePanel();
+      });
+    }
+    panel.querySelectorAll("[data-scope-api-opt]").forEach(function (opt) {
+      opt.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var scope = pushScopeState();
+        scope.api = opt.getAttribute("data-scope-api-opt") || "";
+        scope.apiMenuOpen = false;
+        scope.typeMenuOpen = false;
         pushRenderScopePanel();
       });
     });
@@ -7370,7 +7550,8 @@ window.App = (function () {
       content: contentText,
       contentHtml: contentHtml,
       targetUserIds: pushScopeSelectedIds(),
-      targetCount: targetUsers.length
+      targetCount: targetUsers.length,
+      targetApiName: pushScopeSelectedApiName()
     };
   }
 
@@ -7391,6 +7572,7 @@ window.App = (function () {
       '<span>' + esc(payload.category) + "</span>" +
       '<span>' + esc(payload.method) + "</span>" +
       '<span>发送范围：' + payload.targetCount + " 位用户</span>" +
+      (payload.targetApiName ? '<span>指定接口：' + esc(payload.targetApiName) + "</span>" : "") +
       (sendTimeText ? '<span>' + esc(sendTimeText) + "</span>" : "") +
       "</div>" +
       '<div class="message-preview-title">' + esc(payload.title) + "</div>" +
@@ -7426,6 +7608,7 @@ window.App = (function () {
       title: payload.title,
       content: payload.content,
       contentHtml: payload.contentHtml,
+      targetApiName: payload.targetApiName || "",
       targetUserIds: (payload.targetUserIds || []).slice(),
       targetCount: targetCount,
       pushType: isScheduled ? "定时推送" : "即时推送",

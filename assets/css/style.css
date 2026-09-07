@@ -7790,6 +7790,109 @@ table.table {
   transform: rotate(90deg);
 }
 
+.user-tag-cell {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.user-tag-cell .tag {
+  flex: 0 0 auto;
+}
+
+.user-tag-empty {
+  min-width: 16px;
+  color: var(--text-3);
+}
+
+.user-tag-action {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--primary);
+  cursor: pointer;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.user-tag-action:hover {
+  border-color: var(--primary);
+  background: var(--primary-weak);
+}
+
+.user-tag-action svg {
+  width: 12px;
+  height: 12px;
+}
+
+.user-tag-modal-form {
+  display: grid;
+  gap: 14px;
+}
+
+.user-tag-modal-user {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--bg-soft);
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.user-tag-modal-row {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.user-tag-modal-row > span {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.modal--trial-apply {
+  width: 520px;
+}
+
+.trial-apply-view {
+  padding: 2px 8px 18px;
+  display: grid;
+  gap: 16px;
+}
+
+.trial-apply-row {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 14px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.trial-apply-row span {
+  text-align: right;
+  color: var(--text-2);
+}
+
+.trial-apply-row b {
+  min-width: 0;
+  color: var(--text-1);
+  font-weight: 400;
+  word-break: break-all;
+}
+
 .user-sales-cell {
   max-width: 100%;
   display: inline-flex;

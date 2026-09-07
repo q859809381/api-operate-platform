@@ -1068,6 +1068,59 @@ window.App = (function () {
     );
   }
 
+  function userTypeOptions() {
+    return ["普通用户", "试用用户", "付费用户"];
+  }
+
+  function userTypeCellHtml(u) {
+    return (
+      '<span class="user-tag-cell">' +
+      '<button type="button" class="user-tag-action" data-user-type-edit="' + u.id + '" title="变更用户类型" aria-label="变更用户类型">' + icon("edit") + "</button>" +
+      tag(u.type) +
+      "</span>"
+    );
+  }
+
+  function userTrialCellHtml(u) {
+    var content = u.trial ? '<span class="tag tag--warning">是</span>' : '<span class="tag tag--info">否</span>';
+    return (
+      '<span class="user-tag-cell">' +
+      content +
+      (u.trial ? '<button type="button" class="user-tag-action user-tag-action--view" data-user-trial-info="' + u.id + '" title="查看申请试用信息" aria-label="查看申请试用信息">' + icon("eye") + "</button>" : "") +
+      "</span>"
+    );
+  }
+
+  function userMarkCellHtml(u) {
+    var hasMark = u.mark && u.mark !== "-";
+    return (
+      '<span class="user-tag-cell">' +
+      '<button type="button" class="user-tag-action" data-user-mark-edit="' + u.id + '" title="变更客户标记" aria-label="变更客户标记">' + icon("edit") + "</button>" +
+      (hasMark ? tag(u.mark) : '<span class="user-tag-empty">-</span>') +
+      "</span>"
+    );
+  }
+
+  function userTrialApplicationInfo(u) {
+    var account = String(u && u.account ? u.account : "");
+    var industries = ["制造业", "金融业", "互联网服务", "企业服务", "批发零售"];
+    var scenarios = [
+      "用于金融机构企业信息查询",
+      "用于企业客户资信评估与风险排查",
+      "用于销售线索筛选与客户背景核验",
+      "用于供应商准入审核与经营风险查询"
+    ];
+    var seed = Math.abs(parseInt(u.id, 10) || 0);
+    return {
+      name: u.name || "-",
+      phone: u.phone || (/^1\d{10}$/.test(account) ? account : "18888888888"),
+      company: u.customer || "-",
+      industry: u.industry || industries[seed % industries.length],
+      scenario: u.trialScenario || scenarios[seed % scenarios.length],
+      time: u.trialApplyTime || (u.regTime && u.regTime !== "-" ? u.regTime : (u.trialTime || "-"))
+    };
+  }
+
   function salesAssignOptions(u) {
     var currentAccount = userSalesAccount(u);
     var opts = [];
@@ -1658,15 +1711,15 @@ window.App = (function () {
         "<td class='cell-main'>" + u.id + "</td>" +
         "<td>" + esc(u.account) + "</td>" +
         "<td>" + u.applyCount + " 个</td>" +
-        "<td>" + tag(u.type) + "</td>" +
+        "<td>" + userTypeCellHtml(u) + "</td>" +
         '<td class="money">' + money(u.recharge) + "</td>" +
         '<td class="money">' + num(u.calls) + "</td>" +
         '<td class="money">' + num(u.remain) + "</td>" +
         '<td class="money">' + money(u.balance) + "</td>" +
-        "<td>" + (u.trial ? '<span class="tag tag--warning">是</span>' : '<span class="tag tag--info">否</span>') + "</td>" +
+        "<td>" + userTrialCellHtml(u) + "</td>" +
         "<td>" + (u.customer ? esc(u.customer) : "-") + "</td>" +
         "<td>" + (u.followup ? esc(u.followup) : "-") + "</td>" +
-        "<td>" + (u.mark !== "-" ? tag(u.mark) : "-") + "</td>" +
+        "<td>" + userMarkCellHtml(u) + "</td>" +
         "<td>" + userSalesCellHtml(u) + "</td>" +
         "<td>" + esc(u.trialTime) + "</td>" +
         "<td>" + esc(u.regTime) + "</td>" +
@@ -1896,6 +1949,36 @@ window.App = (function () {
           if (u) openSalesAssignModal(u);
         });
       });
+      app.querySelectorAll("[data-user-type-edit]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var u = D.users.find(function (x) {
+            return x.id === parseInt(el.getAttribute("data-user-type-edit"), 10);
+          });
+          if (u) openUserTypeChangeModal(u);
+        });
+      });
+      app.querySelectorAll("[data-user-mark-edit]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var u = D.users.find(function (x) {
+            return x.id === parseInt(el.getAttribute("data-user-mark-edit"), 10);
+          });
+          if (u) openUserMarkChangeModal(u);
+        });
+      });
+      app.querySelectorAll("[data-user-trial-info]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var u = D.users.find(function (x) {
+            return x.id === parseInt(el.getAttribute("data-user-trial-info"), 10);
+          });
+          if (u) openTrialApplicationInfoModal(u);
+        });
+      });
       app.querySelectorAll("[data-follow]").forEach(function (el) {
         el.addEventListener("click", function () {
           var u = D.users.find(function (x) {
@@ -2049,6 +2132,87 @@ window.App = (function () {
       d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
       " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds())
     );
+  }
+
+  function openUserTypeChangeModal(u) {
+    var current = userTypeOptions().indexOf(u.type) >= 0 ? u.type : userTypeOptions()[0];
+    var mask = openModal({
+      title: "变更用户类型",
+      size: "modal--sm",
+      body:
+        '<div class="user-tag-modal-form">' +
+        '<div class="user-tag-modal-user"><span>用户ID：' + esc(u.id) + "</span><span>账号/手机号：" + esc(u.account) + "</span></div>" +
+        '<label class="user-tag-modal-row"><span>用户类型</span><select class="select" data-user-type-select>' + selectRequiredOptions(userTypeOptions(), current) + "</select></label>" +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-save>确定</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-save]").addEventListener("click", function () {
+      var select = mask.querySelector("[data-user-type-select]");
+      var val = select ? select.value : "";
+      if (!val) {
+        toast("请选择用户类型");
+        return;
+      }
+      u.type = val;
+      u.trial = val === "试用用户";
+      if (u.trial && (!u.trialTime || u.trialTime === "-")) u.trialTime = nowStr();
+      closeModal(mask);
+      toast("用户类型已更新");
+      renderKeepUserTableScroll();
+    });
+  }
+
+  function openUserMarkChangeModal(u) {
+    var current = u.mark && u.mark !== "-" ? u.mark : MARK_SETTINGS[0];
+    var mask = openModal({
+      title: "变更客户标记",
+      size: "modal--sm",
+      body:
+        '<div class="user-tag-modal-form">' +
+        '<div class="user-tag-modal-user"><span>用户ID：' + esc(u.id) + "</span><span>账号/手机号：" + esc(u.account) + "</span></div>" +
+        '<label class="user-tag-modal-row"><span>客户标记</span><select class="select" data-user-mark-select>' + selectRequiredOptions(MARK_SETTINGS, current) + "</select></label>" +
+        "</div>",
+      footer:
+        '<button class="btn btn--ghost" data-cancel>取消</button>' +
+        '<button class="btn btn--primary" data-save>确定</button>'
+    });
+    mask.querySelector("[data-cancel]").addEventListener("click", function () {
+      closeModal(mask);
+    });
+    mask.querySelector("[data-save]").addEventListener("click", function () {
+      var select = mask.querySelector("[data-user-mark-select]");
+      var val = select ? select.value : "";
+      if (!val) {
+        toast("请选择客户标记");
+        return;
+      }
+      u.mark = val;
+      closeModal(mask);
+      toast("客户标记已更新");
+      renderKeepUserTableScroll();
+    });
+  }
+
+  function openTrialApplicationInfoModal(u) {
+    var info = userTrialApplicationInfo(u);
+    openModal({
+      title: "申请试用信息",
+      size: "modal--trial-apply",
+      body:
+        '<div class="trial-apply-view">' +
+        '<div class="trial-apply-row"><span>姓名：</span><b>' + esc(info.name) + "</b></div>" +
+        '<div class="trial-apply-row"><span>联系电话：</span><b>' + esc(info.phone) + "</b></div>" +
+        '<div class="trial-apply-row"><span>公司名称：</span><b>' + esc(info.company) + "</b></div>" +
+        '<div class="trial-apply-row"><span>所属行业：</span><b>' + esc(info.industry) + "</b></div>" +
+        '<div class="trial-apply-row"><span>应用场景：</span><b>' + esc(info.scenario) + "</b></div>" +
+        '<div class="trial-apply-row"><span>申请时间：</span><b>' + esc(info.time) + "</b></div>" +
+        "</div>"
+    });
   }
 
   function openSalesAssignModal(u) {
@@ -9847,10 +10011,35 @@ window.App = (function () {
     return actionName !== "删除接口" && actionName !== "发布/删除消息" && actionName !== "新建/删除短信";
   }
 
-  function rolePermDataScopeValue(role) {
-    if (role && role.name === "超级管理员") return "manage";
-    if (role && role.name === "销售") return "self";
-    return "all";
+  function rolePermScopeGroups(page) {
+    if (!page) return [];
+    var groups = page.permissionScopes || page.dataScopes || [];
+    if (!groups.length && page.dataScope) {
+      groups = [Object.assign({ id: "salesAssign", badge: "数据权限", defaultValue: "all", superDefault: "manage", salesDefault: "self" }, page.dataScope)];
+    }
+    return groups;
+  }
+
+  function rolePermScopeValue(role, group) {
+    if (!group) return "";
+    var scopeId = group.id || rolePermKey([group.title || "scope"]);
+    if (role && role.permissionScopes && Object.prototype.hasOwnProperty.call(role.permissionScopes, scopeId)) {
+      return role.permissionScopes[scopeId];
+    }
+    if (role && role.name === "超级管理员" && group.superDefault != null) return group.superDefault;
+    if (role && role.name === "销售" && group.salesDefault != null) return group.salesDefault;
+    if (group.defaultValue != null) return group.defaultValue;
+    return group.options && group.options.length ? group.options[0].value : "";
+  }
+
+  function collectRolePermissionScopes(mask) {
+    var scopes = {};
+    if (!mask) return scopes;
+    mask.querySelectorAll("[data-perm-scope]:checked").forEach(function (radio) {
+      var scopeId = radio.getAttribute("data-perm-scope");
+      if (scopeId) scopes[scopeId] = radio.value;
+    });
+    return scopes;
   }
 
   function rolePermAttr(role, kind, moduleId, pageId, actionName) {
@@ -9870,7 +10059,6 @@ window.App = (function () {
 
   function rolePermissionHtml(role) {
     var tree = D.permTree || [];
-    var dataScopeValue = rolePermDataScopeValue(role);
     return (
       '<div class="role-permission-box">' +
       '<div class="role-permission-toolbar">' +
@@ -9894,6 +10082,7 @@ window.App = (function () {
               .map(function (page) {
                 var pageId = page.id || rolePermKey([moduleId, page.name]);
                 var actions = page.actions || [];
+                var scopeGroups = rolePermScopeGroups(page);
                 return (
                   '<div class="role-perm-page" data-perm-page="' + esc(pageId) + '">' +
                   '<label class="role-perm-row role-perm-row--page">' +
@@ -9902,7 +10091,7 @@ window.App = (function () {
                   '<span class="role-perm-name">' + esc(page.name) + "</span>" +
                   '<span class="role-perm-badge role-perm-badge--view">页面查看</span>' +
                   "</label>" +
-                  (actions.length || page.dataScope
+                  (actions.length || scopeGroups.length
                     ? '<div class="role-perm-actions">' +
                       actions
                         .map(function (action) {
@@ -9916,27 +10105,33 @@ window.App = (function () {
                           );
                         })
                         .join("") +
-                      (page.dataScope
-                        ? '<div class="role-perm-scope">' +
-                          '<div class="role-perm-scope-title">' +
-                          '<span class="role-perm-scope-dot"></span>' +
-                          '<span>' + esc(page.dataScope.title) + "</span>" +
-                          '<span class="role-perm-badge role-perm-badge--scope">数据权限</span>' +
-                          "</div>" +
-                          '<div class="role-perm-scope-options">' +
-                          (page.dataScope.options || [])
-                            .map(function (opt) {
-                              return (
-                                '<label class="radio role-perm-scope-radio">' +
-                                '<input type="radio" name="role-scope-' + esc(pageId) + '" data-perm-scope="' + esc(pageId) + '" value="' + esc(opt.value) + '"' + (dataScopeValue === opt.value ? " checked" : "") + ">" +
-                                esc(opt.label) +
-                                "</label>"
-                              );
-                            })
-                            .join("") +
-                          "</div>" +
-                          "</div>"
-                        : "") +
+                      scopeGroups
+                        .map(function (group) {
+                          var scopeId = group.id || rolePermKey([pageId, group.title || "scope"]);
+                          var scopeValue = rolePermScopeValue(role, group);
+                          return (
+                            '<div class="role-perm-scope">' +
+                            '<div class="role-perm-scope-title">' +
+                            '<span class="role-perm-scope-dot"></span>' +
+                            '<span>' + esc(group.title || "权限设置") + "</span>" +
+                            '<span class="role-perm-badge role-perm-badge--scope">' + esc(group.badge || "数据权限") + "</span>" +
+                            "</div>" +
+                            '<div class="role-perm-scope-options">' +
+                            (group.options || [])
+                              .map(function (opt) {
+                                return (
+                                  '<label class="radio role-perm-scope-radio">' +
+                                  '<input type="radio" name="role-scope-' + esc(pageId) + '-' + esc(scopeId) + '" data-perm-scope="' + esc(scopeId) + '" value="' + esc(opt.value) + '"' + (scopeValue === opt.value ? " checked" : "") + ">" +
+                                  esc(opt.label) +
+                                  "</label>"
+                                );
+                              })
+                              .join("") +
+                            "</div>" +
+                            "</div>"
+                          );
+                        })
+                        .join("") +
                       "</div>"
                     : "") +
                   "</div>"
@@ -10260,6 +10455,7 @@ window.App = (function () {
       var nextName = nameInput ? nameInput.value.trim() : "";
       var statusEl = mask.querySelector('input[name="role-status"]:checked');
       var nextStatus = statusEl ? statusEl.value : "正常";
+      var nextPermissionScopes = collectRolePermissionScopes(mask);
       if (!nextName) {
         toast("请输入角色名称");
         return;
@@ -10278,6 +10474,7 @@ window.App = (function () {
         var oldName = role.name;
         role.name = nextName;
         role.status = nextStatus;
+        role.permissionScopes = nextPermissionScopes;
         D.accounts.forEach(function (a) {
           if (a.role === oldName) a.role = nextName;
         });
@@ -10286,7 +10483,7 @@ window.App = (function () {
         }
         delete roleSelectedMap()[oldName];
       } else {
-        D.roles.push({ name: nextName, status: nextStatus, time: nowStr(), builtin: false });
+        D.roles.push({ name: nextName, status: nextStatus, time: nowStr(), builtin: false, permissionScopes: nextPermissionScopes });
       }
       closeModal(mask);
       toast(role ? "角色修改成功" : "角色创建成功");

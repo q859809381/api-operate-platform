@@ -550,15 +550,22 @@ window.APP_DATA = (function () {
         {
           id: "user-list",
           name: "用户列表",
-          actions: ["导出数据", "账号添加/注销/密码重置", "开通套餐/调整套餐余额", "客户名称录入", "回访记录"],
-          dataScope: {
-            title: "销售分配功能",
-            options: [
-              { value: "self", label: "仅可查看自己账号相关数据" },
-              { value: "all", label: "可查看全部数据" },
-              { value: "manage", label: "可管理分配" }
-            ]
-          }
+          actions: ["导出数据", "账号添加/注销/密码重置", "开通套餐/调整套餐余额", "客户名称录入", "回访记录", "用户类型变更", "模拟登录", "客户标记管理"],
+          permissionScopes: [
+            {
+              id: "salesAssign",
+              title: "销售分配功能",
+              badge: "数据权限",
+              defaultValue: "all",
+              superDefault: "manage",
+              salesDefault: "self",
+              options: [
+                { value: "self", label: "仅可查看自己账号相关数据" },
+                { value: "all", label: "可查看全部数据" },
+                { value: "manage", label: "可管理分配" }
+              ]
+            }
+          ]
         },
         { id: "invoke-list", name: "调用列表", actions: [] }
       ]

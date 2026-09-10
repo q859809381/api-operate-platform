@@ -24,6 +24,7 @@ window.App = (function () {
     apiTestOpenCats: {},
     apiTestParams: {},
     apiTestResponse: null,
+    apiCreateVisibility: "公开",
     orderSort: {},
     orderNoticeInvoice: null,
     accountSelected: {},
@@ -478,6 +479,8 @@ window.App = (function () {
       正常: ["tag--success", "dot--green"],
       已发送: ["tag--success", "dot--green"],
       上线: ["tag--success", "dot--green"],
+      公开: ["tag--primary", "dot--blue"],
+      非公开: ["tag--info", "dot--gray"],
       测试: ["tag--warning", "dot--orange"],
       定时: ["tag--warning", "dot--orange"],
       已读: ["tag--info", "dot--gray"],
@@ -4297,6 +4300,12 @@ window.App = (function () {
     });
   }
 
+  function apiVisibilityLabel(a) {
+    var value = a && a.visibility;
+    if (value === "非公开" || value === "private" || value === false || (a && a.isPublic === false)) return "非公开";
+    return "公开";
+  }
+
   function apiListData() {
     var route = "api/list";
     var f = state.filter[route] || (state.filter[route] = {});
@@ -4316,6 +4325,11 @@ window.App = (function () {
     if (!isDraft && f.status) {
       rows = rows.filter(function (a) {
         return a.status === f.status;
+      });
+    }
+    if (!isDraft && f.visibility) {
+      rows = rows.filter(function (a) {
+        return apiVisibilityLabel(a) === f.visibility;
       });
     }
     if (f.category) {
@@ -4392,14 +4406,15 @@ window.App = (function () {
   }
 
   function apiStatusHtml(a) {
-    if (a.status !== "定时") return tag(a.status);
-    return (
-      '<span class="api-scheduled-status">' +
-      tag(a.status) +
-      '<span class="api-schedule-help" data-tip="定时上线时间：' + esc(a.scheduleAt || "未设置") + '" title="查看定时上线时间">' +
-      icon("help") +
-      "</span></span>"
-    );
+    var statusHtml =
+      a.status === "定时"
+        ? '<span class="api-scheduled-status">' +
+          tag(a.status) +
+          '<span class="api-schedule-help" data-tip="定时上线时间：' + esc(a.scheduleAt || "未设置") + '" title="查看定时上线时间">' +
+          icon("help") +
+          "</span></span>"
+        : tag(a.status);
+    return '<span class="api-status-badges">' + statusHtml + tag(apiVisibilityLabel(a)) + "</span>";
   }
 
   function apiTableHeadHtml(isDraft, f) {
@@ -4421,7 +4436,7 @@ window.App = (function () {
       "<td><div class='api-cell'><div class='name'>" + esc(a.name) + "</div>" + (isDraft ? "<div class='id'>草稿编号：" + esc(a.draftId) + "</div>" : "") + "</div></td>" +
       "<td>" + esc(a.category) + "</td>" +
       '<td class="money">' + money(a.price) + "</td>" +
-      '<td class="api-status-cell"><span class="api-status-wrap">' + apiStatusHtml(a) + "</span></td>";
+      '<td class="api-status-cell"><span class="api-status-wrap">' + (isDraft ? tag(a.status) : apiStatusHtml(a)) + "</span></td>";
     if (!isDraft) {
       html += "<td>" + (a.userCount || 0) + "</td>" + "<td>" + (a.callCount || 0).toLocaleString() + "</td>";
     }
@@ -4470,7 +4485,7 @@ window.App = (function () {
           [
             '<div class="search-input search-input--wide">' + icon("search") + '<input class="input" data-api-f="keyword" placeholder="请输入接口ID/接口名称" value="' + esc(f.keyword || "") + '"></div>',
             '<div class="filter-item"><label>接口分类</label><select class="select" data-api-f="category">' + selectOptions(D.apiCategories, f.category || "") + "</select></div>",
-            isDraft ? "" : '<div class="filter-item"><label>状态</label><select class="select" data-api-f="status">' + selectOptions(["上线", "定时", "下线"], f.status || "") + "</select></div>",
+            isDraft ? "" : '<div class="filter-item api-status-filter-item"><label>状态</label><div class="api-status-filters"><select class="select" data-api-f="status">' + selectOptions(["上线", "定时", "下线"], f.status || "") + '</select><select class="select" data-api-f="visibility">' + selectOptions(["公开", "非公开"], f.visibility || "") + "</select></div></div>",
             '<div class="filter-item"><label>最近修改时间</label><span class="date-range"><input class="input" data-api-f="updateStart" placeholder="开始日期" value="' + esc(f.updateStart || "") + '"><span class="dash">-</span><input class="input" data-api-f="updateEnd" placeholder="结束日期" value="' + esc(f.updateEnd || "") + '"></span></div>',
             '<div class="filter-item"><label>添加时间</label><span class="date-range"><input class="input" data-api-f="addStart" placeholder="开始日期" value="' + esc(f.addStart || "") + '"><span class="dash">-</span><input class="input" data-api-f="addEnd" placeholder="结束日期" value="' + esc(f.addEnd || "") + '"></span></div>'
           ],
@@ -4681,6 +4696,7 @@ window.App = (function () {
     state.apiCreateRef = String((a && (a.refId || a.sourceApiId || a.id)) || (D.apis[0] ? D.apis[0].id : ""));
     state.apiCreateDocTab = "info";
     state.apiCreateCategory = a ? a.category : "";
+    state.apiCreateVisibility = a ? apiVisibilityLabel(a) : "公开";
     state.apiCreatePrices = a && a.priceItems ? a.priceItems.slice() : [];
     state.apiCreatePackages = a && a.packages ? Object.assign({ balance: true, pkg: true, year: true }, a.packages) : { balance: true, pkg: true, year: true };
     state.apiCreateDraft = a
@@ -4735,6 +4751,8 @@ window.App = (function () {
     var refEl = app.querySelector("[data-api-ref]");
     var refId = (refEl && refEl.value) || state.apiCreateRef || base.refId || base.sourceApiId || base.id || (D.apis[0] ? D.apis[0].id : "");
     var sourceApiId = state.editDraftId ? base.sourceApiId : base.id;
+    var visibilityEl = app.querySelector("[data-api-visibility]:checked");
+    var visibility = (visibilityEl && visibilityEl.value) || state.apiCreateVisibility || apiVisibilityLabel(base);
     return {
       id: base.id || null,
       sourceApiId: sourceApiId || null,
@@ -4743,6 +4761,7 @@ window.App = (function () {
       icon: draft.icon || base.icon || "",
       price: (draft.price || "").trim() || base.price || "0.00",
       desc: (draft.desc || "").trim() || base.desc || "",
+      visibility: visibility,
       refId: refId ? parseInt(refId, 10) : null,
       packages: Object.assign({}, apiCreatePackageState()),
       priceItems: apiCreatePriceItems().slice(),
@@ -4761,6 +4780,7 @@ window.App = (function () {
     target.icon = payload.icon;
     target.price = payload.price;
     target.desc = payload.desc;
+    target.visibility = payload.visibility || apiVisibilityLabel(payload);
     target.refId = payload.refId;
     target.packages = Object.assign({}, payload.packages);
     target.priceItems = payload.priceItems.slice();
@@ -5281,6 +5301,7 @@ window.App = (function () {
     var iconValue = apiCreateDraftValue("icon", "");
     var price = apiCreateDraftValue("price", a ? a.price : "");
     var desc = apiCreateDraftValue("desc", a ? "返回企业基本信息，包含工商注册、股东、主要人员等字段。" : "");
+    var visibility = state.apiCreateVisibility || (a ? apiVisibilityLabel(a) : "公开");
     var packageSettings = packages.pkg ? apiCreatePriceHtml() : "";
     return (
       '<section class="api-create-section">' +
@@ -5291,6 +5312,10 @@ window.App = (function () {
       '<div class="form-item"><label>接口图标</label><input class="input" data-api-create-icon value="' + esc(iconValue) + '" placeholder="输入图片base64编码，例如：data:image/png;base64,..."></div>' +
       '<div class="form-item"><label><span class="req">*</span>价格</label><div class="api-unit-field"><input class="input" data-api-create-price value="' + esc(price) + '" placeholder="请输入价格"><span>元/次</span></div></div>' +
       '<div class="form-item--full"><label>接口描述</label><input class="input" data-api-create-desc value="' + esc(desc) + '" placeholder="请输入接口描述"></div>' +
+      '<div class="form-item--full api-visibility-field"><label><span class="req">*</span>是否公开</label><div class="radio-group api-visibility-radios">' +
+      '<label class="radio"><input type="radio" name="api-visibility" data-api-visibility value="公开" ' + (visibility === "公开" ? "checked" : "") + ">公开</label>" +
+      '<label class="radio"><input type="radio" name="api-visibility" data-api-visibility value="非公开" ' + (visibility === "非公开" ? "checked" : "") + ">非公开</label>" +
+      "</div></div>" +
       '<div class="form-item--full api-package-field"><label><span class="req">*</span>适用套餐</label><div class="api-checks api-checks--packages">' +
       '<label class="api-check"><input type="checkbox" data-api-package="balance" ' + (packages.balance ? "checked" : "") + ">余额套餐</label>" +
       '<div class="api-package-option api-package-option--pkg"><label class="api-check"><input type="checkbox" data-api-package="pkg" ' + (packages.pkg ? "checked" : "") + ">接口套餐</label>" + packageSettings + "</div>" +
@@ -5853,6 +5878,11 @@ window.App = (function () {
           state.apiCreateCategory = categorySelect.value;
         });
       }
+      app.querySelectorAll("[data-api-visibility]").forEach(function (el) {
+        el.addEventListener("change", function () {
+          state.apiCreateVisibility = el.value;
+        });
+      });
       app.querySelectorAll("[data-api-package]").forEach(function (el) {
         el.addEventListener("change", function () {
           apiSyncCreateDraftFromDom();

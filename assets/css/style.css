@@ -598,6 +598,16 @@ textarea {
   white-space: nowrap;
 }
 
+.api-status-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.api-status-filters .select {
+  width: 104px;
+}
+
 .filter-actions {
   margin-left: auto;
   display: flex;
@@ -4217,9 +4227,17 @@ table.table {
   gap: 18px;
 }
 
+.api-visibility-field > label,
 .api-package-field > label {
   display: block;
   margin-bottom: 9px;
+}
+
+.api-visibility-radios {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 34px;
 }
 
 .api-checks--packages {
@@ -5728,6 +5746,14 @@ table.table {
   display: flex;
   align-items: center;
   justify-content: flex-start;
+  overflow: visible;
+}
+
+.api-status-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .api-scheduled-status {
@@ -5735,13 +5761,15 @@ table.table {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
+  gap: 4px;
 }
 
 .api-schedule-help {
-  position: absolute;
-  left: calc(100% + 6px);
-  top: 50%;
-  transform: translateY(-50%);
+  position: relative;
+  left: auto;
+  top: auto;
+  transform: none;
+  margin-left: 0;
   width: 15px;
   height: 15px;
   display: inline-flex;
@@ -5829,34 +5857,34 @@ table.table {
 
 .api-table th:nth-child(1),
 .api-table td:nth-child(1) {
-  width: 7%;
+  width: 6%;
 }
 
 .api-table th:nth-child(2),
 .api-table td:nth-child(2) {
-  width: 15%;
+  width: 13%;
 }
 
 .api-table th:nth-child(3),
 .api-table td:nth-child(3) {
-  width: 10%;
+  width: 9%;
 }
 
 .api-table th:nth-child(4),
 .api-table td:nth-child(4) {
-  width: 8%;
+  width: 7%;
 }
 
 .api-table th:nth-child(5),
 .api-table td:nth-child(5) {
-  width: 8%;
+  width: 15%;
 }
 
 .api-table th:nth-child(6),
 .api-table td:nth-child(6),
 .api-table th:nth-child(7),
 .api-table td:nth-child(7) {
-  width: 8%;
+  width: 7%;
 }
 
 .api-table th:nth-child(8),

@@ -334,6 +334,7 @@ window.APP_DATA = (function () {
       category: a[1],
       price: a[2],
       status: online ? "上线" : "下线",
+      visibility: ai % 3 === 0 ? "非公开" : "公开",
       userCount: $int(0, 60),
       callCount: $int(0, 3000),
       updateTime: $date($int(0, 30), true),

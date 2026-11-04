@@ -1104,6 +1104,15 @@ window.App = (function () {
     );
   }
 
+  function userApplyCountCellHtml(u) {
+    return (
+      '<span class="user-tag-cell">' +
+      '<button type="button" class="user-tag-action" data-user-apply-list="' + u.id + '" title="接口申请管理" aria-label="接口申请管理">' + icon("api") + "</button>" +
+      u.applyCount + " 个" +
+      "</span>"
+    );
+  }
+
   function userTrialApplicationInfo(u) {
     var account = String(u && u.account ? u.account : "");
     var industries = ["制造业", "金融业", "互联网服务", "企业服务", "批发零售"];
@@ -1713,7 +1722,7 @@ window.App = (function () {
         '<td><span class="row-expand-toggle' + (isOpen ? " open" : "") + '" data-expand="' + u.id + '" title="展开/收起关联订单">' + icon("chevron") + "</span></td>" +
         "<td class='cell-main'>" + u.id + "</td>" +
         "<td>" + esc(u.account) + "</td>" +
-        "<td>" + u.applyCount + " 个</td>" +
+        "<td>" + userApplyCountCellHtml(u) + "</td>" +
         "<td>" + userTypeCellHtml(u) + "</td>" +
         '<td class="money">' + money(u.recharge) + "</td>" +
         '<td class="money">' + num(u.calls) + "</td>" +
@@ -1982,6 +1991,16 @@ window.App = (function () {
           if (u) openTrialApplicationInfoModal(u);
         });
       });
+      app.querySelectorAll("[data-user-apply-list]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          var u = D.users.find(function (x) {
+            return x.id === parseInt(el.getAttribute("data-user-apply-list"), 10);
+          });
+          if (u) openUserApplyModal(u);
+        });
+      });
       app.querySelectorAll("[data-follow]").forEach(function (el) {
         el.addEventListener("click", function () {
           var u = D.users.find(function (x) {
@@ -2168,6 +2187,352 @@ window.App = (function () {
       toast("用户类型已更新");
       renderKeepUserTableScroll();
     });
+  }
+
+  function userApplyRecords(u) {
+    return D.userApis[u.id] || [];
+  }
+
+  function openDrawer(opt) {
+    var mask = document.createElement("div");
+    mask.className = "drawer-mask";
+    mask.innerHTML =
+      '<div class="drawer ' + (opt.size || "") + '">' +
+      '<div class="drawer-head"><div class="drawer-title">' + esc(opt.title || "") + "</div>" +
+      '<button class="modal-close" data-close>×</button></div>' +
+      (opt.body || "") +
+      "</div>";
+    mask.addEventListener("click", function (e) {
+      if (e.target === mask || e.target.getAttribute("data-close") === "") {
+        closeModal(mask);
+      }
+    });
+    modalRoot.appendChild(mask);
+    return mask;
+  }
+
+  function openUserApplyModal(u) {
+    var appliedRecords = userApplyRecords(u);
+    var view = {
+      tab: "applied",
+      keyword: { applied: "", public: "", private: "" },
+      cat: { applied: "", public: "", private: "" },
+      vis: "",
+      sort: { applied: { key: "time", dir: 2 }, public: { key: "time", dir: 2 }, private: { key: "time", dir: 2 } }
+    };
+    var publicApis = D.apis.filter(function (a) {
+      return a.visibility !== "非公开";
+    });
+    var privateApis = D.apis.filter(function (a) {
+      return a.visibility === "非公开";
+    });
+    var mask = openDrawer({
+      title: "接口申请管理（用户ID：" + u.id + "）",
+      body: '<div class="drawer-content" data-apply-content></div>'
+    });
+
+    function liveRecords() {
+      return D.userApis[u.id] || [];
+    }
+
+    function tabRows(tabKey) {
+      var rows;
+      if (tabKey === "applied") {
+        rows = liveRecords()
+          .map(function (r) {
+            var api = D.apis.find(function (a) {
+              return a.id === r.apiId;
+            });
+            return api ? { api: api, time: r.time, applied: true } : null;
+          })
+          .filter(Boolean);
+        if (view.vis) {
+          rows = rows.filter(function (r) {
+            return r.api.visibility === view.vis;
+          });
+        }
+      } else {
+        rows = (tabKey === "private" ? privateApis : publicApis).map(function (api) {
+          var r = liveRecords().find(function (x) {
+            return x.apiId === api.id;
+          });
+          return { api: api, time: r ? r.time : "-", applied: !!r };
+        });
+      }
+      var cat = view.cat[tabKey] || "";
+      if (cat) {
+        rows = rows.filter(function (r) {
+          return r.api.category === cat;
+        });
+      }
+      var kw = (view.keyword[tabKey] || "").trim().toLowerCase();
+      if (kw) {
+        rows = rows.filter(function (r) {
+          return r.api.name.toLowerCase().indexOf(kw) >= 0;
+        });
+      }
+      var sort = view.sort[tabKey] || { key: "time", dir: 2 };
+      if (sort.key === "time" && sort.dir) {
+        rows.sort(function (a, b) {
+          if (a.time === b.time) return a.api.id - b.api.id;
+          if (a.time === "-") return 1;
+          if (b.time === "-") return -1;
+          var cmp = a.time < b.time ? -1 : 1;
+          return sort.dir === 1 ? cmp : -cmp;
+        });
+      }
+      return rows;
+    }
+
+    function applySortInd(tabKey) {
+      var sort = view.sort[tabKey] || {};
+      if (sort.key === "time") {
+        return sort.dir === 1
+          ? '<span class="sort-ind up">' + icon("arrowUp") + "</span>"
+          : '<span class="sort-ind down">' + icon("arrowDown") + "</span>";
+      }
+      return '<span class="sort-ind">' + icon("sort") + "</span>";
+    }
+
+    function tableHtml(tabKey) {
+      var rows = tabRows(tabKey);
+      var isApplied = tabKey === "applied";
+      var showVisibility = isApplied;
+      var showStatus = !isApplied;
+      var showOps = isApplied || tabKey === "private";
+      var head =
+        "<th>接口ID</th><th>接口名称</th><th>接口分类</th><th>价格（元/次）</th>" +
+        (showVisibility ? "<th>可见性</th>" : "") +
+        (showStatus ? "<th>申请状态</th>" : "") +
+        '<th class="sortable" data-apply-sort>申请时间' + applySortInd(tabKey) + "</th>" +
+        (showOps ? "<th>操作</th>" : "");
+      var body = rows
+        .map(function (r) {
+          var visibility = showVisibility
+            ? (r.api.visibility === "非公开"
+                ? '<td><span class="tag tag--warning">非公开</span></td>'
+                : '<td><span class="tag tag--info">公开</span></td>')
+            : "";
+          var statusCell = showStatus
+            ? (r.applied
+                ? '<td><span class="tag tag--success">已申请</span></td>'
+                : '<td><span class="tag">未申请</span></td>')
+            : "";
+          var opCell = "";
+          if (showOps) {
+            if (isApplied) {
+              opCell = r.api.visibility === "非公开"
+                ? '<td><span class="link link--danger" data-apply-do="cancel" data-apply-api="' + r.api.id + '">取消申请</span></td>'
+                : "<td>-</td>";
+            } else {
+              opCell = r.applied
+                ? '<td><span class="link link--danger" data-apply-do="cancel" data-apply-api="' + r.api.id + '">取消申请</span></td>'
+                : '<td><span class="link" data-apply-do="apply" data-apply-api="' + r.api.id + '">申请</span></td>';
+            }
+          }
+          return (
+            "<tr><td>" + r.api.id + "</td>" +
+            '<td><span class="link user-apply-api-name">' + esc(r.api.name) + "</span></td>" +
+            "<td>" + esc(r.api.category) + "</td>" +
+            '<td class="money">' + esc(r.api.price) + "</td>" +
+            visibility +
+            statusCell +
+            "<td>" + esc(r.time) + "</td>" +
+            opCell +
+            "</tr>"
+          );
+        })
+        .join("");
+      if (!rows.length) {
+        var cols = 4 + (showVisibility ? 1 : 0) + (showStatus ? 1 : 0) + 1 + (showOps ? 1 : 0);
+        body = '<tr><td colspan="' + cols + '"><div class="table-empty">暂无数据</div></td></tr>';
+      }
+      return (
+        '<div class="table-wrap"><table class="table user-apply-table"><thead><tr>' +
+        head +
+        "</tr></thead><tbody>" + body + "</tbody></table></div>"
+      );
+    }
+
+    function footHtml(tabKey) {
+      var rows = tabRows(tabKey);
+      var total = rows.length;
+      var appliedCnt = rows.filter(function (r) {
+        return r.applied;
+      }).length;
+      var text;
+      if (tabKey === "applied") {
+        var pub = rows.filter(function (r) {
+          return r.api.visibility !== "非公开";
+        }).length;
+        text = "共有 " + total + " 个已申请接口，其中公开 " + pub + " 个、非公开 " + (total - pub) + " 个";
+      } else {
+        var visLabel = tabKey === "private" ? "非公开" : "公开";
+        text = "共有 " + total + " 个" + visLabel + "接口，其中已申请 " + appliedCnt + " 个、未申请 " + (total - appliedCnt) + " 个";
+      }
+      var btn = "";
+      if (tabKey === "private" && total) {
+        btn =
+          '<button class="btn ' +
+          (appliedCnt === total ? "btn--danger" : "btn--primary") +
+          '" data-apply-all>' +
+          (appliedCnt === total ? "全部取消" : "申请全部") +
+          "</button>";
+      }
+      return '<div class="user-apply-foot"><span>' + esc(text) + "</span>" + btn + "</div>";
+    }
+
+    function bindSort() {
+      var head = mask.querySelector("[data-apply-sort]");
+      if (!head) return;
+      head.addEventListener("click", function () {
+        var sort = view.sort[view.tab];
+        sort.dir = sort.dir === 1 ? 2 : 1;
+        renderTable();
+      });
+    }
+
+    function bindOps() {
+      mask.querySelectorAll("[data-apply-do]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var apiId = parseInt(el.getAttribute("data-apply-api"), 10);
+          var api = D.apis.find(function (a) {
+            return a.id === apiId;
+          });
+          if (!api) return;
+          if (el.getAttribute("data-apply-do") === "apply") {
+            var recs = liveRecords();
+            recs.push({ apiId: api.id, time: nowStr() });
+            recs.sort(function (a, b) {
+              return a.time < b.time ? 1 : -1;
+            });
+            D.userApis[u.id] = recs;
+            u.applyCount = recs.length;
+            toast("已为用户申请接口「" + api.name + "」");
+          } else {
+            D.userApis[u.id] = liveRecords().filter(function (r) {
+              return r.apiId !== api.id;
+            });
+            u.applyCount = liveRecords().length;
+            toast("已取消接口「" + api.name + "」的申请");
+          }
+          renderBody();
+        });
+      });
+    }
+
+    function bindApplyAll() {
+      var btn = mask.querySelector("[data-apply-all]");
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        var rows = tabRows(view.tab);
+        var pending = rows.filter(function (r) {
+          return !r.applied;
+        });
+        if (pending.length) {
+          var recs = liveRecords();
+          pending.forEach(function (r) {
+            recs.push({ apiId: r.api.id, time: nowStr() });
+          });
+          recs.sort(function (a, b) {
+            return a.time < b.time ? 1 : -1;
+          });
+          D.userApis[u.id] = recs;
+          u.applyCount = recs.length;
+          toast("已申请 " + pending.length + " 个非公开接口");
+        } else {
+          var appliedIds = {};
+          rows.forEach(function (r) {
+            appliedIds[r.api.id] = true;
+          });
+          D.userApis[u.id] = liveRecords().filter(function (r) {
+            return !appliedIds[r.apiId];
+          });
+          u.applyCount = liveRecords().length;
+          toast("已取消 " + rows.length + " 个非公开接口的申请");
+        }
+        renderBody();
+      });
+    }
+
+    function renderTable() {
+      mask.querySelector("[data-apply-table-wrap]").innerHTML = tableHtml(view.tab);
+      mask.querySelector("[data-apply-foot]").innerHTML = footHtml(view.tab);
+      bindSort();
+      bindOps();
+      bindApplyAll();
+    }
+
+    function renderBody() {
+      var content = mask.querySelector("[data-apply-content]");
+      var tabs = [
+        { key: "applied", label: "已申请接口" },
+        { key: "private", label: "非公开接口" },
+        { key: "public", label: "公开接口" }
+      ];
+      var visOptions = [["", "全部可见性"], ["公开", "公开"], ["非公开", "非公开"]]
+        .map(function (o) {
+          return '<option value="' + o[0] + '"' + (view.vis === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
+        })
+        .join("");
+      var catOptions = ["<option value=\"\">全部分类</option>"].concat(
+        D.apiCategories.map(function (c) {
+          return '<option value="' + esc(c) + '"' + (view.cat[view.tab] === c ? " selected" : "") + ">" + esc(c) + "</option>";
+        })
+      ).join("");
+      content.innerHTML =
+        '<div class="user-apply-toolbar">' +
+        '<div class="consume-tabs">' +
+        tabs
+          .map(function (t) {
+            return '<button class="consume-tab' + (view.tab === t.key ? " active" : "") + '" data-apply-tab="' + t.key + '">' + esc(t.label) + "</button>";
+          })
+          .join("") +
+        "</div>" +
+        '<div class="user-apply-filters">' +
+        (view.tab === "applied" ? '<select class="select user-apply-filter" data-apply-vis>' + visOptions + "</select>" : "") +
+        '<select class="select user-apply-filter" data-apply-cat>' + catOptions + "</select>" +
+        '<div class="search-input user-apply-search">' + icon("search") +
+        '<input class="input" placeholder="请输入接口名称" data-apply-search value="' + esc(view.keyword[view.tab] || "") + '"></div>' +
+        "</div>" +
+        "</div>" +
+        '<div data-apply-table-wrap>' + tableHtml(view.tab) + "</div>" +
+        '<div data-apply-foot>' + footHtml(view.tab) + "</div>";
+      content.querySelectorAll("[data-apply-tab]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var tabKey = el.getAttribute("data-apply-tab");
+          if (view.tab === tabKey) return;
+          view.tab = tabKey;
+          renderBody();
+        });
+      });
+      var search = content.querySelector("[data-apply-search]");
+      if (search) {
+        search.addEventListener("input", function () {
+          view.keyword[view.tab] = search.value;
+          renderTable();
+        });
+      }
+      var visSel = content.querySelector("[data-apply-vis]");
+      if (visSel) {
+        visSel.addEventListener("change", function () {
+          view.vis = visSel.value;
+          renderTable();
+        });
+      }
+      var catSel = content.querySelector("[data-apply-cat]");
+      if (catSel) {
+        catSel.addEventListener("change", function () {
+          view.cat[view.tab] = catSel.value;
+          renderTable();
+        });
+      }
+      bindSort();
+      bindOps();
+      bindApplyAll();
+    }
+
+    renderBody();
   }
 
   function openUserMarkChangeModal(u) {

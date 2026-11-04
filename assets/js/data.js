@@ -342,6 +342,31 @@ window.APP_DATA = (function () {
     });
   }
 
+  /* ---------- 用户申请接口记录 ---------- */
+  // 每位用户从接口池中随机申请若干接口（含公开与非公开），申请数量与用户列表"申请接口数量"保持一致
+  var userApis = {};
+  users.forEach(function (u) {
+    var pool = apis.slice();
+    for (var s = pool.length - 1; s > 0; s--) {
+      var sj = $int(0, s);
+      var st = pool[s];
+      pool[s] = pool[sj];
+      pool[sj] = st;
+    }
+    var cnt = $int(0, Math.round(pool.length * 0.9));
+    var list = pool.slice(0, cnt).map(function (api) {
+      return {
+        apiId: api.id,
+        time: $date($int(0, 180), true)
+      };
+    });
+    list.sort(function (a, b) {
+      return a.time < b.time ? 1 : -1;
+    });
+    userApis[u.id] = list;
+    u.applyCount = list.length;
+  });
+
   /* ---------- 推送管理 ---------- */
   var messages = [];
   var mCount = 20;
@@ -814,6 +839,7 @@ window.APP_DATA = (function () {
     invokeData: invokeData,
     invokeSummary: invokeSummary,
     apis: apis,
+    userApis: userApis,
     apiDrafts: [],
     apiCategories: ["工商信息", "司法诉讼", "检索查询", "搜索查询", "经营信息", "企业发展", "增值服务", "测试分类"],
     messages: messages,

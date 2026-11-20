@@ -794,6 +794,176 @@ window.APP_DATA = (function () {
     }
   };
 
+  /* ---------- 企业认证（用户端提交，运营端审核） ---------- */
+  var certs = [
+    {
+      no: "WD-ENT-20261120-009112", userId: 259, account: "13812340659", license: "营业执照.jpg",
+      company: "小米科技有限责任公司", code: "91110108MA01X8K72R", legal: "雷军",
+      capital: "1000万元人民币", foundDate: "2015年06月18日", type: "有限责任公司(自然人投资或控股)",
+      term: "2015年06月18日至长期", addr: "北京市海淀区中关村大街27号中关村大厦12层",
+      scope: "技术开发、技术咨询、技术服务；数据处理；企业信息咨询；销售自行开发的产品。",
+      dept: "数据服务部", contact: "王振宇", scene: "企业认证准入审核 / 合作企业信息核验",
+      sceneDesc: "接入企业工商数据用于合作企业资质核验与准入审核。",
+      submitTime: "2026-11-20 09:41:22", status: "待审核",
+      auditTime: null, auditAdmin: null, certNo: null, reason: null
+    },
+    {
+      no: "WD-ENT-20261119-008436", userId: 254, account: "15920487731", license: "营业执照.png",
+      company: "深圳市云链智联科技有限公司", code: "91440300MA5EK2L96X", legal: "周海峰",
+      capital: "500万元人民币", foundDate: "2018年03月12日", type: "有限责任公司",
+      term: "2018年03月12日至长期", addr: "深圳市南山区科技园南区深南大道9988号",
+      scope: "信息技术咨询服务；数据处理和存储服务；软件开发；信息系统集成服务。",
+      dept: "产品研发中心", contact: "李思颖", scene: "拓客潜在客户搜索 / 自研系统企业信息搜索",
+      sceneDesc: "在自研 CRM 系统中集成企业工商信息检索能力，辅助销售拓客。",
+      submitTime: "2026-11-19 15:04:36", status: "待审核",
+      auditTime: null, auditAdmin: null, certNo: null, reason: null,
+      // 再次认证：该用户此前已通过认证，本次为变更内容的二次提交
+      isRecert: true,
+      submitCount: 2,
+      prevCert: {
+        no: "WD-ENT-20250812-004102", certNo: "WD-CERT-20250812-0321",
+        company: "深圳市云链智联科技有限公司", code: "91440300MA5EK2L96X",
+        legal: "周海峰", capital: "500万元人民币", foundDate: "2018年03月12日",
+        type: "有限责任公司", term: "2018年03月12日至长期",
+        addr: "深圳市南山区科技园南区深南大道9988号",
+        scope: "信息技术咨询服务；数据处理和存储服务。",
+        dept: "市场部", contact: "李思颖", scene: "拓客潜在客户搜索",
+        sceneDesc: "在自研系统中集成企业工商信息检索能力。",
+        license: "营业执照.jpg",
+        submitTime: "2025-08-08 14:20:35", auditTime: "2025-08-12 10:20:18", auditAdmin: "若依"
+      }
+    },
+    {
+      no: "WD-ENT-20261119-008102", userId: 247, account: "user_1043", license: "营业执照.jpg",
+      company: "杭州臻选供应链管理有限公司", code: "91330106MA2GP8Q40F", legal: "陈立群",
+      capital: "2000万元人民币", foundDate: "2016年09月26日", type: "有限责任公司(自然人投资或控股)",
+      term: "2016年09月26日至2036年09月25日", addr: "杭州市西湖区文一西路1288号绿峰大厦A座9层",
+      scope: "供应链管理服务；普通货物仓储服务；国内货运代理；企业管理咨询。",
+      dept: "风控合规部", contact: "赵倩", scene: "合作风险排查监控 / 供应链风险管理",
+      sceneDesc: "对供应链上下游合作企业进行风险监控与定期排查。",
+      submitTime: "2026-11-19 10:27:08", status: "待审核",
+      auditTime: null, auditAdmin: null, certNo: null, reason: null
+    },
+    {
+      no: "WD-ENT-20261118-007654", userId: 240, account: "18667041228", license: "营业执照.pdf",
+      company: "成都宏景软件开发有限公司", code: "91510100MA6C4N72XB", legal: "刘一鸣",
+      capital: "800万元人民币", foundDate: "2017年11月08日", type: "有限责任公司(自然人投资或控股)",
+      term: "2017年11月08日至长期", addr: "成都市高新区天府大道北段1480号德商国际B座11层",
+      scope: "软件开发；计算机系统集成；网络技术开发；销售计算机软硬件及外围设备。",
+      dept: "市场部", contact: "孙浩然", scene: "拓客潜在客户搜索 / 营销拓客与市场推广策略",
+      sceneDesc: "基于区域企业数据筛选潜在客户名单，制定市场推广策略。",
+      submitTime: "2026-11-18 16:52:41", status: "待审核",
+      auditTime: null, auditAdmin: null, certNo: null, reason: null
+    },
+    {
+      no: "WD-ENT-20261118-007421", userId: 233, account: "13761199540", license: "营业执照.jpg",
+      company: "北京中恒信达会计师事务所（普通合伙）", code: "91110108700345XJ9H", legal: "郑雅琴",
+      capital: "300万元人民币", foundDate: "2013年05月20日", type: "普通合伙企业",
+      term: "2013年05月20日至长期", addr: "北京市西城区金融街27号投资广场B座1206室",
+      scope: "审查企业会计报表，出具审计报告；验证企业资本，出具验资报告；办理企业合并、分立、清算事宜中的审计业务。",
+      dept: "审计一部", contact: "吴天佑", scene: "数据录入清洗补全 / 开票信息税号录入",
+      sceneDesc: "批量核验客户企业开票信息与税号，提升审计底稿录入效率。",
+      submitTime: "2026-11-18 09:15:33", status: "待审核",
+      auditTime: null, auditAdmin: null, certNo: null, reason: null,
+      // 再次认证：注册资本、应用场景等信息较原认证发生变更
+      isRecert: true,
+      submitCount: 3,
+      prevCert: {
+        no: "WD-ENT-20250915-003218", certNo: "WD-CERT-20250915-0288",
+        company: "北京中恒信达会计师事务所（普通合伙）", code: "91110108700345XJ9H",
+        legal: "郑雅琴", capital: "200万元人民币", foundDate: "2013年05月20日",
+        type: "普通合伙企业", term: "2013年05月20日至长期",
+        addr: "北京市西城区金融街27号投资广场B座1206室",
+        scope: "审查企业会计报表，出具审计报告；验证企业资本，出具验资报告。",
+        dept: "审计一部", contact: "吴天佑", scene: "数据录入清洗补全",
+        sceneDesc: "核验客户企业开票信息，提升审计底稿录入效率。",
+        license: "营业执照.jpg",
+        submitTime: "2025-09-10 09:32:18", auditTime: "2025-09-15 09:30:42", auditAdmin: "若依"
+      }
+    },
+    {
+      no: "WD-ENT-20261117-007088", userId: 226, account: "user_1058", license: "营业执照.png",
+      company: "武汉江城产业信息咨询有限公司", code: "91420100MA4KT2R89G", legal: "田俊杰",
+      capital: "600万元人民币", foundDate: "2019年07月16日", type: "有限责任公司(自然人独资)",
+      term: "2019年07月16日至长期", addr: "武汉市东湖新技术开发区光谷大道77号金融港B座12层",
+      scope: "产业信息咨询；市场调查；企业营销策划；会议会展服务。",
+      dept: "研究部", contact: "何雨薇", scene: "企业认证准入审核 / 项目申报资质核查",
+      sceneDesc: "协助客户进行项目申报材料中的企业资质核查。",
+      submitTime: "2026-11-17 14:38:57", status: "待审核",
+      auditTime: null, auditAdmin: null, certNo: null, reason: null
+    },
+    {
+      no: "WD-ENT-20261115-006532", userId: 218, account: "15873049926", license: "营业执照.jpg",
+      company: "上海临港数联科技有限公司", code: "91310000MA1FL5K20D", legal: "沈子昂",
+      capital: "5000万元人民币", foundDate: "2014年02月27日", type: "有限责任公司(外商投资企业法人独资)",
+      term: "2014年02月27日至2044年02月26日", addr: "上海市浦东新区临港新城环湖西二路588号",
+      scope: "计算机科技、数据科技领域内的技术开发、技术转让、技术咨询、技术服务；数据处理；供应链管理。",
+      dept: "解决方案部", contact: "孟真", scene: "合作风险排查监控 / 合同审查企业信息核实",
+      sceneDesc: "合同签署前核实交易对手工商登记信息与经营风险。",
+      submitTime: "2026-11-15 11:23:14", status: "已认证",
+      auditTime: "2026-11-16 09:42:05", auditAdmin: "若依", certNo: "WD-CERT-20261116-0011", reason: null,
+      // 历史多次提交（已审核通过）：审核完成后不再展示再次认证标识与对比，仅记录提交次数
+      isRecert: true, submitCount: 2
+    },
+    {
+      no: "WD-ENT-20261114-006107", userId: 211, account: "user_1064", license: "营业执照.jpg",
+      company: "苏州金鸡湖精密制造有限公司", code: "91320594MA1WK8P35A", legal: "顾承宇",
+      capital: "1200万美元", foundDate: "2020年04月22日", type: "有限责任公司(外国法人独资)",
+      term: "2020年04月22日至2050年04月21日", addr: "苏州工业园区金鸡湖大道99号苏州纳米城3幢",
+      scope: "研发、生产精密仪器仪表及零部件，销售本公司产品并提供售后服务。",
+      dept: "采购部", contact: "许文博", scene: "数据录入清洗补全 / 工商信息录入",
+      sceneDesc: "供应商工商信息批量录入内部 ERP 系统。",
+      submitTime: "2026-11-14 17:06:49", status: "已认证",
+      auditTime: "2026-11-15 10:31:26", auditAdmin: "若依", certNo: "WD-CERT-20261115-0009", reason: null
+    },
+    {
+      no: "WD-ENT-20261112-005733", userId: 204, account: "13049872216", license: "营业执照.png",
+      company: "广州珠江产业研究有限公司", code: "91440101MA9UP3LQ6B", legal: "罗嘉树",
+      capital: "1000万元人民币", foundDate: "2015年12月03日", type: "有限责任公司(自然人投资或控股)",
+      term: "2015年12月03日至长期", addr: "广州市天河区体育西路103号维多利广场A座18层",
+      scope: "产业研究；区域经济咨询；数据处理服务；商务信息咨询。",
+      dept: "数据研究部", contact: "黄雅婷", scene: "拓客潜在客户搜索 / 垂直维度数据查询",
+      sceneDesc: "产业研究报告撰写中调用垂直维度企业数据。",
+      submitTime: "2026-11-12 13:48:02", status: "已认证",
+      auditTime: "2026-11-13 14:20:11", auditAdmin: "test01", certNo: "WD-CERT-20261113-0007", reason: null
+    },
+    {
+      no: "WD-ENT-20261110-005214", userId: 196, account: "18933140765", license: "营业执照.jpg",
+      company: "南京紫金数据服务有限公司", code: "91320100MA1XQ2M77C", legal: "韩明轩",
+      capital: "1500万元人民币", foundDate: "2018年10月11日", type: "有限责任公司(自然人投资或控股)",
+      term: "2018年10月11日至长期", addr: "南京市建邺区江东中路369号同程大厦A栋15层",
+      scope: "数据服务；征信服务（须审批）；计算机软硬件研发；企业管理咨询。",
+      dept: "合规部", contact: "林晚晴", scene: "企业认证准入审核 / 注册入驻信息核验",
+      sceneDesc: "平台入驻企业注册信息真实性核验。",
+      submitTime: "2026-11-10 09:32:45", status: "已认证",
+      auditTime: "2026-11-11 15:08:37", auditAdmin: "若依", certNo: "WD-CERT-20261111-0005", reason: null
+    },
+    {
+      no: "WD-ENT-20261108-004876", userId: 189, account: "user_1071", license: "营业执照.jpg",
+      company: "青岛蓝海港务物流有限公司", code: "91370200MA3D9R2K1E", legal: "姜伟豪",
+      capital: "3000万元人民币", foundDate: "2012年08月19日", type: "有限责任公司(法人独资)",
+      term: "2012年08月19日至2032年08月18日", addr: "青岛市市北区港极路7号青岛港大厦22层",
+      scope: "港口货物装卸仓储服务；国际货运代理；物流信息咨询。",
+      dept: "商务部", contact: "崔志远", scene: "合作风险排查监控 / 供应链风险管理",
+      sceneDesc: "监控物流链条上下游企业经营异常情况。",
+      submitTime: "2026-11-08 15:41:20", status: "认证未通过",
+      auditTime: "2026-11-09 11:02:53", auditAdmin: "若依", certNo: null,
+      reason: "营业执照图像模糊，统一社会信用代码关键信息识别不清晰，无法与工商登记数据准确匹配。请上传清晰、完整、四角无遮挡的营业执照原件照片后重新提交。"
+    },
+    {
+      no: "WD-ENT-20261105-004312", userId: 183, account: "17705968304", license: "营业执照.pdf",
+      company: "厦门鹭岛恒信贸易有限公司", code: "91350200MA321X7B4J", legal: "苏婉宁",
+      capital: "500万元人民币", foundDate: "2019年01月30日", type: "有限责任公司(自然人投资或控股)",
+      term: "2019年01月30日至长期", addr: "厦门市思明区软件园二期望海路12号302室",
+      scope: "贸易代理；批发、零售：机械设备及电子产品；供应链管理服务。",
+      dept: "财务部", contact: "傅泽楷", scene: "数据录入清洗补全 / 开票信息税号录入",
+      sceneDesc: "核验客户开票信息与企业税号，批量录入开票系统。",
+      submitTime: "2026-11-05 10:19:58", status: "认证未通过",
+      auditTime: "2026-11-06 09:55:42", auditAdmin: "test01", certNo: null,
+      reason: "联系人信息填写不完整（缺少部门名称），且应用场景描述过于笼统，无法评估数据使用范围。请补充完整信息后重新提交。"
+    }
+  ];
+
   return {
     nav: [
       {
@@ -809,7 +979,8 @@ window.APP_DATA = (function () {
         icon: "users",
         children: [
           { title: "用户列表", route: "user/list" },
-          { title: "调用列表", route: "user/invoke" }
+          { title: "调用列表", route: "user/invoke" },
+          { title: "企业认证", route: "user/cert" }
         ]
       },
       { title: "接口管理", route: "api/list", icon: "api" },
@@ -840,6 +1011,7 @@ window.APP_DATA = (function () {
     invokeSummary: invokeSummary,
     apis: apis,
     userApis: userApis,
+    certs: certs,
     apiDrafts: [],
     apiCategories: ["工商信息", "司法诉讼", "检索查询", "搜索查询", "经营信息", "企业发展", "增值服务", "测试分类"],
     messages: messages,

@@ -4566,6 +4566,545 @@ window.App = (function () {
     }
   };
 
+  /* ---- 企业认证 ---- */
+  var CERT_STATUS_OPTIONS = ["", "待审核", "已认证", "认证未通过"];
+
+  // 再次认证：本次提交与原认证的对比字段
+  var CERT_RECOMPARE_FIELDS = [
+    { label: "企业名称", key: "company" },
+    { label: "统一社会信用代码", key: "code" },
+    { label: "法定代表人", key: "legal" },
+    { label: "注册资本", key: "capital" },
+    { label: "成立日期", key: "foundDate" },
+    { label: "企业类型", key: "type" },
+    { label: "营业期限", key: "term" },
+    { label: "注册地址", key: "addr" },
+    { label: "经营范围", key: "scope" },
+    { label: "营业执照", key: "license" },
+    { label: "部门名称", key: "dept" },
+    { label: "联系人姓名", key: "contact" },
+    { label: "应用场景", key: "scene" },
+    { label: "场景描述", key: "sceneDesc" }
+  ];
+
+  function certFiltered() {
+    var f = state.certFilter || (state.certFilter = {});
+    var kw = (f.keyword || "").trim().toLowerCase();
+    var rows = D.certs.filter(function (c) {
+      if (f.status && c.status !== f.status) return false;
+      if (f.recert === "yes" && !c.isRecert) return false;
+      if (f.recert === "no" && c.isRecert) return false;
+      if (kw) {
+        // 申请编号/企业名称/统一社会信用代码：模糊匹配
+        var fuzzy = [c.no, c.company, c.code].join("|").toLowerCase();
+        // 用户ID/账号/手机号/联系人：完全匹配
+        var exact = [String(c.userId), String(c.account || ""), String(c.contact || "")].map(function (s) {
+          return s.toLowerCase();
+        });
+        if (fuzzy.indexOf(kw) < 0 && exact.indexOf(kw) < 0) return false;
+      }
+      // 提交时间 / 审核时间 日期区间筛选
+      var submitStart = normalizeDateValue(f.submitTimeStart);
+      var submitEnd = normalizeDateValue(f.submitTimeEnd);
+      var auditStart = normalizeDateValue(f.auditTimeStart);
+      var auditEnd = normalizeDateValue(f.auditTimeEnd);
+      var sd = (c.submitTime || "").slice(0, 10);
+      var ad = (c.auditTime || "").slice(0, 10);
+      if (submitStart && (!sd || sd < submitStart)) return false;
+      if (submitEnd && (!sd || sd > submitEnd)) return false;
+      if (auditStart && (!ad || ad < auditStart)) return false;
+      if (auditEnd && (!ad || ad > auditEnd)) return false;
+      return true;
+    });
+    var sort = state.certSort || (state.certSort = { key: "submitTime", dir: 0 });
+    // dir: 0=默认（数据原顺序） 1=正序 2=倒序
+    if (sort.dir) {
+      rows.sort(function (a, b) {
+        var va = sort.key === "submitTime" ? a.submitTime : (a.auditTime || "");
+        var vb = sort.key === "submitTime" ? b.submitTime : (b.auditTime || "");
+        if (va !== vb) {
+          if (!va) return 1;
+          if (!vb) return -1;
+          return sort.dir === 1 ? (va < vb ? -1 : 1) : (va > vb ? -1 : 1);
+        }
+        return a.no < b.no ? 1 : -1;
+      });
+    }
+    return rows;
+  }
+
+  // 企业认证三态排序图标：默认 / 正序 / 倒序
+  function certSortInd(key) {
+    var s = state.certSort || (state.certSort = { key: "submitTime", dir: 0 });
+    if (s.key === key && s.dir === 1) return '<span class="sort-ind up">' + icon("arrowUp") + "</span>";
+    if (s.key === key && s.dir === 2) return '<span class="sort-ind down">' + icon("arrowDown") + "</span>";
+    return '<span class="sort-ind">' + icon("sort") + "</span>";
+  }
+
+  // 企业认证时间列表头：仅保留排序（日期筛选已移至顶部筛选栏）
+  function certDateThHtml(key, name) {
+    return (
+      '<th class="cert-date-th">' +
+      '<span class="cert-date-sort" data-cert-sort="' + key + '" title="点击排序">' + esc(name) + certSortInd(key) + "</span>" +
+      "</th>"
+    );
+  }
+
+  // 顶部筛选栏日期区间：提交时间 / 审核时间
+  function certDateRangeFilterHtml(key, name) {
+    var f = state.certFilter || (state.certFilter = {});
+    var startKey = key + "Start";
+    var endKey = key + "End";
+    var hasValue = !!(f[startKey] || f[endKey]);
+    return (
+      '<div class="filter-item cert-top-date-item">' +
+      "<label>" + esc(name) + "</label>" +
+      '<div class="date-range cert-top-date-range">' +
+      '<input class="input" data-cert-date="' + startKey + '" placeholder="开始日期" value="' + esc(f[startKey] || "") + '">' +
+      '<span class="dash">-</span>' +
+      '<input class="input" data-cert-date="' + endKey + '" placeholder="结束日期" value="' + esc(f[endKey] || "") + '">' +
+      "</div>" +
+      '<button type="button" class="cert-date-clear' + (hasValue ? " show" : "") + '" data-cert-date-clear="' + key + '" title="清除' + esc(name) + '">' + icon("close") + "</button>" +
+      "</div>"
+    );
+  }
+
+  function certStatusTag(status) {
+    if (status === "待审核") return '<span class="tag tag--warning">待审核</span>';
+    if (status === "已认证") return '<span class="tag tag--success">已认证</span>';
+    return '<span class="tag tag--danger">认证未通过</span>';
+  }
+
+  function openCertLicensePreview(c) {
+    openModal({
+      title: "营业执照预览",
+      size: "modal--cert-license",
+      body:
+        '<div class="cert-license-preview">' +
+        '<div class="cert-license-box">' + icon("order") + "</div>" +
+        '<div class="cert-license-name">' + esc(c.license) + "</div>" +
+        '<div class="cert-license-tip">原型演示：此处展示用户上传的营业执照原件</div>' +
+        "</div>"
+    });
+  }
+
+  function openCertDrawer(c, auditMode) {
+    var mask = openDrawer({
+      title: (auditMode ? "企业认证审核" : "企业认证详情") + "（用户ID：" + c.userId + "）",
+      body: '<div class="drawer-content drawer-content--cert" data-cert-content></div>' +
+        '<div class="drawer-foot drawer-foot--cert" data-cert-foot></div>'
+    });
+    var view = { tab: "submit", reason: "" };
+
+    function kv(label, value, wrap) {
+      return (
+        '<div class="cert-kv' + (wrap ? " cert-kv--wrap" : "") + '"><span class="cert-kv-k">' + label +
+        '</span><span class="cert-kv-v">' + (value == null || value === "" ? "-" : value) + "</span></div>"
+      );
+    }
+
+    function detailHtml() {
+      var html =
+        '<div class="cert-detail-head"><div>' +
+        '<span class="cert-detail-no">申请编号：' + esc(c.no) + "</span>" +
+        '<span class="cert-detail-user">用户ID：' + esc(c.userId) + " / " + esc(c.account) + "</span>" +
+        "</div>" +
+        certStatusTag(c.status) +
+        "</div>";
+
+      // 提交次数记录：累计 >= 2 次才记录展示（审核通过与否都保留，作为历史留痕）
+      if ((c.submitCount || 0) >= 2) {
+        html +=
+          '<div class="cert-submit-record">' +
+          '<span class="cert-submit-record-icon">' + icon("clock") + "</span>" +
+          '<span>该用户累计提交企业认证 <b>' + c.submitCount + "</b> 次（含本次）</span>" +
+          "</div>";
+      }
+
+      // 仅"待审核"的再次认证才需要对比审核；审核完成后收敛为单页，只展示本次认证信息
+      var p = (c.isRecert && c.status === "待审核" && c.prevCert) ? c.prevCert : null;
+      if (p) {
+        html +=
+          '<div class="cert-recert-notice">' +
+          '<span class="cert-recert-notice-icon">' + icon("warn") + "</span>" +
+          '<div class="cert-recert-notice-body">' +
+          '<div class="cert-recert-notice-title">再次认证 · 该用户已有认证记录</div>' +
+          '<div class="cert-recert-notice-desc">用户已于 ' + esc(p.auditTime) + " 通过企业认证（认证编号 " + esc(p.certNo) + "），本次为修改认证内容的再次提交，请核对变更内容后审核。</div>" +
+          "</div></div>";
+
+        html +=
+          '<div class="cert-tabs">' +
+          '<button type="button" class="consume-tab' + (view.tab === "submit" ? " active" : "") + '" data-cert-tab="submit">最新认证信息</button>' +
+          '<button type="button" class="consume-tab' + (view.tab === "prev" ? " active" : "") + '" data-cert-tab="prev">生效认证信息</button>' +
+          "</div>";
+      }
+
+      html += '<div class="cert-tab-panel">';
+
+      if (view.tab === "prev" && p) {
+        // ===== 状态横幅：该用户当前生效的认证 =====
+        html +=
+          '<div class="cert-status-banner">' +
+          '<span class="cert-status-banner-icon">' + icon("check") + "</span>" +
+          '<div class="cert-status-banner-body">' +
+          '<div class="cert-status-banner-title">该用户当前生效的认证<span class="tag tag--success">已认证</span></div>' +
+          '<div class="cert-status-banner-desc">认证编号 ' + esc(p.certNo) + " · 认证时间 " + esc(p.auditTime) + " · 审核人 " + esc(p.auditAdmin) + "</div>" +
+          "</div></div>";
+
+        // ===== 页签：生效认证信息（尽量完善） =====
+        html += '<div class="cert-section"><div class="cert-section-title">认证结果</div><div class="cert-kv-list">';
+        html +=
+          kv("原申请编号", esc(p.no)) +
+          kv("认证编号", esc(p.certNo)) +
+          kv("认证结果", '<span class="tag tag--success">已认证</span>') +
+          kv("认证时间", esc(p.auditTime)) +
+          kv("审核人", esc(p.auditAdmin)) +
+          kv("原提交时间", esc(p.submitTime));
+        html += "</div></div>";
+
+        html += '<div class="cert-section"><div class="cert-section-title">企业信息</div><div class="cert-kv-list">';
+        html +=
+          kv("企业名称", esc(p.company)) +
+          kv("统一社会信用代码", esc(p.code)) +
+          kv("法定代表人", esc(p.legal)) +
+          kv("注册资本", esc(p.capital)) +
+          kv("成立日期", esc(p.foundDate)) +
+          kv("类型", esc(p.type)) +
+          kv("营业期限", esc(p.term)) +
+          kv("注册地址", esc(p.addr), true) +
+          kv("经营范围", esc(p.scope), true);
+        html += "</div></div>";
+
+        html += '<div class="cert-section"><div class="cert-section-title">联系人信息</div><div class="cert-kv-list">';
+        html +=
+          kv("部门名称", esc(p.dept)) +
+          kv("联系人姓名", esc(p.contact)) +
+          kv("应用场景", esc(p.scene)) +
+          kv("场景描述", esc(p.sceneDesc), true);
+        html += "</div></div>";
+
+        html += '<div class="cert-section"><div class="cert-section-title">提交材料</div><div class="cert-kv-list">';
+        html +=
+          '<div class="cert-kv"><span class="cert-kv-k">营业执照</span><span class="cert-kv-v"><span class="cert-attach">' +
+          '<span class="cert-attach-icon">' + icon("order") + '</span>' +
+          '<span class="cert-attach-name">' + esc(p.license) + '</span>' +
+          '<span class="link" data-cert-license="prev">预览</span>' +
+          "</span></span></div>";
+        html += kv("原提交时间", esc(p.submitTime));
+        html += "</div></div>";
+      } else {
+        // ===== 页签：最新认证信息（或非再次认证单页） =====
+        if (p) {
+          var diffs = CERT_RECOMPARE_FIELDS.filter(function (f) {
+            return String(p[f.key] == null ? "" : p[f.key]) !== String(c[f.key] == null ? "" : c[f.key]);
+          });
+          if (diffs.length) {
+            html +=
+              '<div class="cert-section cert-section--diff">' +
+              '<div class="cert-diff-wrap"><table class="cert-diff-table"><thead><tr><th>变更字段</th><th>原认证内容</th><th>本次提交内容</th></tr></thead><tbody>';
+            diffs.forEach(function (df) {
+              html +=
+                "<tr><td>" + esc(df.label) + "</td>" +
+                "<td>" + esc(p[df.key] == null ? "" : p[df.key]) + "</td>" +
+                "<td>" + esc(c[df.key] == null ? "" : c[df.key]) + "</td></tr>";
+            });
+            html += "</tbody></table></div></div>";
+          }
+        }
+
+        html += '<div class="cert-section"><div class="cert-section-title">企业信息</div><div class="cert-kv-list">';
+        html +=
+          kv("企业名称", esc(c.company)) +
+          kv("统一社会信用代码", esc(c.code)) +
+          kv("法定代表人", esc(c.legal)) +
+          kv("注册资本", esc(c.capital)) +
+          kv("成立日期", esc(c.foundDate)) +
+          kv("类型", esc(c.type)) +
+          kv("营业期限", esc(c.term)) +
+          kv("注册地址", esc(c.addr), true) +
+          kv("经营范围", esc(c.scope), true);
+        html += "</div></div>";
+
+        html += '<div class="cert-section"><div class="cert-section-title">联系人信息</div><div class="cert-kv-list">';
+        html +=
+          kv("部门名称", esc(c.dept)) +
+          kv("联系人姓名", esc(c.contact)) +
+          kv("应用场景", esc(c.scene)) +
+          kv("场景描述", esc(c.sceneDesc), true);
+        html += "</div></div>";
+
+        html += '<div class="cert-section"><div class="cert-section-title">提交材料</div><div class="cert-kv-list">';
+        html +=
+          '<div class="cert-kv"><span class="cert-kv-k">营业执照</span><span class="cert-kv-v"><span class="cert-attach">' +
+          '<span class="cert-attach-icon">' + icon("order") + '</span>' +
+          '<span class="cert-attach-name">' + esc(c.license) + '</span>' +
+          '<span class="link" data-cert-license>预览</span>' +
+          "</span></span></div>";
+        html += kv("提交时间", esc(c.submitTime));
+        html += "</div></div>";
+
+        if (c.status !== "待审核") {
+          html += '<div class="cert-section"><div class="cert-section-title">审核信息</div><div class="cert-kv-list">';
+          html += kv("审核结果", c.status === "已认证" ? '<span class="tag tag--success">已认证</span>' : '<span class="tag tag--danger">认证未通过</span>');
+          html += kv("审核人", esc(c.auditAdmin)) + kv("审核时间", esc(c.auditTime));
+          if (c.status === "已认证") {
+            html += kv("认证编号", esc(c.certNo));
+          } else {
+            html += kv("驳回原因", esc(c.reason), true);
+          }
+          html += "</div></div>";
+        }
+      }
+
+      html += "</div>";
+      return html;
+    }
+
+    // 抽屉固定底栏：驳回原因 + 操作按钮（不随内容滚动）
+    function footHtml() {
+      if (auditMode && c.status === "待审核") {
+        return (
+          '<div class="cert-audit-box">' +
+          '<label class="cert-audit-label">驳回原因<span class="cert-audit-tip">驳回时必填，将同步展示给用户</span></label>' +
+          '<textarea class="input" rows="2" data-cert-reason placeholder="请输入驳回原因">' + esc(view.reason || "") + "</textarea>" +
+          "</div>" +
+          '<div class="cert-audit-actions">' +
+          '<button class="btn btn--ghost" data-cert-close>关闭</button>' +
+          '<button class="btn btn--danger" data-cert-reject>驳回</button>' +
+          '<button class="btn btn--primary" data-cert-approve>通过</button>' +
+          "</div>"
+        );
+      }
+      return '<div class="cert-audit-actions"><button class="btn btn--ghost" data-cert-close>关闭</button></div>';
+    }
+
+    function renderContent() {
+      // 切换页签/重绘前保存已填写的驳回原因
+      var oldReason = mask.querySelector("[data-cert-reason]");
+      if (oldReason) view.reason = oldReason.value;
+
+      mask.querySelector("[data-cert-content]").innerHTML = detailHtml();
+      mask.querySelector("[data-cert-foot]").innerHTML = footHtml();
+
+      mask.querySelector("[data-cert-close]").addEventListener("click", function () {
+        closeModal(mask);
+      });
+      // 页签切换
+      mask.querySelectorAll("[data-cert-tab]").forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          view.tab = tab.getAttribute("data-cert-tab");
+          renderContent();
+        });
+      });
+      var lic = mask.querySelector("[data-cert-license]");
+      if (lic) {
+        lic.addEventListener("click", function () {
+          openCertLicensePreview(lic.getAttribute("data-cert-license") === "prev" && c.prevCert ? c.prevCert : c);
+        });
+      }
+      var approve = mask.querySelector("[data-cert-approve]");
+      if (approve) {
+        approve.addEventListener("click", function () {
+          c.status = "已认证";
+          var d = nowStr();
+          c.certNo = "WD-CERT-" + d.slice(0, 10).replace(/-/g, "") + "-" + (1000 + Math.floor(Math.random() * 9000));
+          c.auditTime = d;
+          c.auditAdmin = state.user.name;
+          c.reason = null;
+          toast("企业认证已通过");
+          renderContent();
+          render();
+        });
+      }
+      var reject = mask.querySelector("[data-cert-reject]");
+      if (reject) {
+        reject.addEventListener("click", function () {
+          var reason = mask.querySelector("[data-cert-reason]");
+          var val = (reason && reason.value || "").trim();
+          if (!val) {
+            toast("请输入驳回原因");
+            if (reason) reason.focus();
+            return;
+          }
+          c.status = "认证未通过";
+          c.reason = val;
+          c.auditTime = nowStr();
+          c.auditAdmin = state.user.name;
+          c.certNo = null;
+          toast("企业认证已驳回");
+          renderContent();
+          render();
+        });
+      }
+    }
+
+    renderContent();
+  }
+
+  ROUTES["user/cert"] = {
+    render: function () {
+      var route = "user/cert";
+      var rows = certFiltered();
+      var f = state.certFilter || (state.certFilter = {});
+      var pageSize = fitRows(300);
+      var cur = state.page[route] || 1;
+      var slice = rows.slice((cur - 1) * pageSize, cur * pageSize);
+      var pending = D.certs.filter(function (c) {
+        return c.status === "待审核";
+      }).length;
+      var html =
+        pageHead("企业认证", "", "", "待审核 " + pending + " 条") +
+        filterBar(
+          [
+            '<div class="search-input search-input--wide" title="可输入申请编号/用户ID/账号/手机号/企业名称/统一社会信用代码/联系人进行关键词查询；其中用户ID/账号/手机号/联系人需完全匹配才算命中。">' + icon("search") +
+            '<input class="input" data-cert-keyword placeholder="请输入申请编号/企业名称等" value="' + esc(f.keyword || "") + '"></div>',
+            '<div class="filter-item"><label>认证类型</label><select class="select" data-cert-recert>' +
+            selectOptions([{ value: "yes", label: "再次认证" }, { value: "no", label: "首次认证" }], f.recert || "", "全部") +
+            "</select></div>",
+            certDateRangeFilterHtml("submitTime", "提交时间"),
+            certDateRangeFilterHtml("auditTime", "审核时间")
+          ],
+          ""
+        ) +
+        '<div class="card"><div class="card-body--flush"><div class="table-wrap"><table class="table cert-table"><thead><tr>' +
+        "<th>申请编号</th><th>用户ID</th><th>账号/手机号</th><th>企业名称</th><th>统一社会信用代码</th><th>联系人</th>" +
+        certDateThHtml("submitTime", "提交时间") +
+        certDateThHtml("auditTime", "审核时间") +
+        "<th>" + thFilterHtml("status", "审核状态", CERT_STATUS_OPTIONS.slice(1), f.status || "") + "</th><th>操作</th>" +
+        "</tr></thead><tbody>";
+      if (!slice.length) {
+        html += '<tr><td colspan="10"><div class="table-empty">暂无符合筛选条件的认证申请</div></td></tr>';
+      }
+      slice.forEach(function (c) {
+        var op =
+          '<div class="ops ops--icon">' +
+          (c.status === "待审核"
+            ? '<span class="link link--icon" data-cert-audit="' + esc(c.no) + '" title="审核" aria-label="审核">' + icon("edit") + "</span>"
+            : '<span class="link link--icon" data-cert-view="' + esc(c.no) + '" title="查看详情" aria-label="查看详情">' + icon("eye") + "</span>") +
+          "</div>";
+        html +=
+          "<tr><td>" + esc(c.no) + (c.isRecert && c.status === "待审核" ? ' <span class="tag tag--recert">再次认证</span>' : "") + "</td>" +
+          "<td>" + esc(c.userId) + "</td>" +
+          "<td>" + esc(c.account) + "</td>" +
+          "<td>" + esc(c.company) + "</td>" +
+          "<td>" + esc(c.code) + "</td>" +
+          "<td>" + esc(c.contact) + "</td>" +
+          "<td>" + esc(c.submitTime) + "</td>" +
+          "<td>" + esc(c.auditTime || "-") + "</td>" +
+          "<td>" + certStatusTag(c.status) + "</td>" +
+          "<td>" + op + "</td></tr>";
+      });
+      html += "</tbody></table></div>";
+      html += '<div class="pagination" id="page-cert">' + pagination(route, rows.length, pageSize) + "</div></div></div>";
+      return html;
+    },
+    after: function (route) {
+      var f = state.certFilter || (state.certFilter = {});
+      var keyword = app.querySelector("[data-cert-keyword]");
+      if (keyword) {
+        keyword.addEventListener("change", function () {
+          f.keyword = keyword.value.trim();
+          state.page[route] = 1;
+          render();
+        });
+        keyword.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") {
+            f.keyword = keyword.value.trim();
+            state.page[route] = 1;
+            render();
+          }
+        });
+      }
+      var recertSel = app.querySelector("[data-cert-recert]");
+      if (recertSel) {
+        recertSel.addEventListener("change", function () {
+          f.recert = recertSel.value;
+          state.page[route] = 1;
+          render();
+        });
+      }
+      app.querySelectorAll("[data-thf]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (e.target && e.target.closest && e.target.closest(".thf-menu")) return;
+          var key = el.getAttribute("data-thf");
+          var menu = app.querySelector('[data-thf-menu="' + key + '"]');
+          if (!menu) return;
+          var open = menu.classList.contains("show");
+          closeThfMenus(menu);
+          if (open) {
+            menu.classList.remove("show");
+            resetThfMenu(menu);
+          } else {
+            positionThfMenu(el, menu);
+          }
+        });
+      });
+      app.querySelectorAll("[data-thf-opt]").forEach(function (el) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var menu = el.closest(".thf-menu");
+          var key = menu.getAttribute("data-thf-menu");
+          f[key] = el.getAttribute("data-thf-opt");
+          state.page[route] = 1;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-cert-sort]").forEach(function (sortHead) {
+        sortHead.addEventListener("click", function () {
+          var key = sortHead.getAttribute("data-cert-sort");
+          var sort = state.certSort || (state.certSort = { key: "submitTime", dir: 0 });
+          if (sort.key === key) {
+            // 同一列：默认 → 正序 → 倒序 → 默认
+            sort.dir = sort.dir === 0 ? 1 : sort.dir === 1 ? 2 : 0;
+          } else {
+            // 切换列：新列从正序开始
+            sort.key = key;
+            sort.dir = 1;
+          }
+          state.page[route] = 1;
+          render();
+        });
+      });
+      // 顶部筛选栏日期区间筛选
+      app.querySelectorAll("[data-cert-date]").forEach(function (el) {
+        el.addEventListener("change", function () {
+          f[el.getAttribute("data-cert-date")] = normalizeDateValue(el.value);
+          el.value = f[el.getAttribute("data-cert-date")];
+          state.page[route] = 1;
+          // 延后重绘，避免与原生日期选择器的事件派发冲突
+          setTimeout(render, 0);
+        });
+      });
+      app.querySelectorAll("[data-cert-date-clear]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var key = el.getAttribute("data-cert-date-clear");
+          f[key + "Start"] = "";
+          f[key + "End"] = "";
+          state.page[route] = 1;
+          render();
+        });
+      });
+      app.querySelectorAll("[data-cert-audit]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var c = D.certs.find(function (x) {
+            return x.no === el.getAttribute("data-cert-audit");
+          });
+          if (c) openCertDrawer(c, true);
+        });
+      });
+      app.querySelectorAll("[data-cert-view]").forEach(function (el) {
+        el.addEventListener("click", function () {
+          var c = D.certs.find(function (x) {
+            return x.no === el.getAttribute("data-cert-view");
+          });
+          if (c) openCertDrawer(c, false);
+        });
+      });
+      bindPagination(app.querySelector("#page-cert"), route, certFiltered().length, fitRows(300));
+    }
+  };
+
   /* ---- 接口管理 ---- */
   function apiSortState() {
     state.apiSort = state.apiSort || {};

@@ -8464,3 +8464,464 @@ table.table {
   color: var(--text-2);
   font-size: 13px;
 }
+
+/* ============ 企业认证 ============ */
+.modal--cert-license {
+  width: 460px;
+}
+
+.cert-license-preview {
+  text-align: center;
+  padding: 8px 0 4px;
+}
+
+.cert-license-box {
+  height: 240px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--bg, #f7f8fa);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  color: #b0b6bf;
+}
+
+.cert-license-name {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cert-license-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-sub, #8a9099);
+}
+
+.drawer .cert-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: #f7f8fa;
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.cert-detail-head .cert-detail-no {
+  font-size: 13px;
+  font-weight: 600;
+  margin-right: 14px;
+}
+
+.cert-detail-head .cert-detail-user {
+  font-size: 12px;
+  color: #8a9099;
+}
+
+.cert-section {
+  margin-bottom: 14px;
+}
+
+.cert-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+
+.cert-kv-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 24px;
+}
+
+.cert-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.cert-kv--wrap {
+  grid-column: 1 / -1;
+  align-items: flex-start;
+}
+
+.cert-kv-k {
+  flex: 0 0 118px;
+  color: #8a9099;
+}
+
+.cert-kv-v {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.cert-attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cert-attach-icon {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #8a9099;
+}
+
+.cert-attach-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cert-attach-name {
+  font-weight: 500;
+}
+
+.cert-audit-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.cert-audit-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.cert-audit-tip {
+  font-size: 12px;
+  font-weight: 400;
+  color: #8a9099;
+  margin-left: 6px;
+}
+
+.cert-audit-box textarea.input {
+  width: 100%;
+  resize: vertical;
+}
+
+.cert-audit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.cert-table thead th,
+.cert-table tbody td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* 首列与筛选栏搜索框左边缘对齐（筛选栏 padding 16px） */
+.cert-table thead th:first-child,
+.cert-table tbody td:first-child {
+  padding-left: 16px;
+}
+
+.cert-table td:nth-child(4) {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============ 企业认证：时间列表头排序（筛选在顶部） ============ */
+.cert-table .cert-date-th {
+  white-space: nowrap;
+}
+
+.cert-date-sort {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.cert-date-sort:hover {
+  color: var(--primary);
+}
+
+.cert-date-sort .sort-ind {
+  margin-left: 4px;
+}
+
+/* 顶部筛选栏日期区间宽度收紧 */
+.cert-top-date-item {
+  gap: 6px;
+}
+
+.cert-top-date-range .input {
+  width: 104px;
+}
+
+.cert-date-clear {
+  display: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--line);
+  color: #fff;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cert-date-clear.show {
+  display: inline-flex;
+}
+
+.cert-date-clear svg {
+  width: 11px;
+  height: 11px;
+}
+
+.cert-date-clear:hover {
+  background: var(--text-3);
+}
+
+/* ============ 企业认证：再次认证 ============ */
+.tag--recert {
+  background: var(--warning-weak);
+  color: #d46b08;
+}
+
+.drawer-content--cert {
+  display: block;
+  overflow-y: auto;
+}
+
+/* 认证抽屉子区块不参与压缩，避免小窗口下内容溢出互相重叠 */
+.drawer-content--cert > * {
+  flex-shrink: 0;
+}
+
+/* 企业认证：抽屉固定底栏（驳回原因 + 操作按钮，不随内容滚动） */
+.drawer-foot--cert {
+  flex: 0 0 auto;
+  padding: 16px 24px 18px;
+  border-top: 1px solid var(--line);
+  background: #fff;
+}
+/* 底栏内去掉卡片边框，让"驳回原因"标题与输入框左边缘与上方内容区对齐 */
+.drawer-foot--cert .cert-audit-box {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin-bottom: 14px;
+}
+/* 底栏只保留顶部一条分隔线：内部按钮区不再叠加分隔线，也不加投影 */
+.drawer-foot--cert .cert-audit-actions {
+  border-top: 0;
+  padding-top: 0;
+}
+.drawer-foot--cert .cert-audit-label {
+  margin-bottom: 10px;
+}
+.drawer-foot--cert .cert-audit-box textarea.input {
+  min-height: 56px;
+}
+
+/* 企业认证：提交次数记录条 */
+.cert-submit-record {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: var(--primary-weak);
+  border: 1px solid #d6e3ff;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.cert-submit-record-icon {
+  flex: 0 0 auto;
+  color: var(--primary);
+  display: inline-flex;
+}
+.cert-submit-record-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.cert-submit-record b {
+  color: var(--primary);
+  font-weight: 600;
+  margin: 0 2px;
+}
+
+/* 企业认证：当前已有认证状态横幅 */
+.cert-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  background: var(--success-weak);
+  border: 1px solid #b7ebc0;
+  border-radius: 8px;
+}
+.cert-status-banner-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cert-status-banner-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.cert-status-banner-body {
+  min-width: 0;
+}
+.cert-status-banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0a7f2e;
+}
+.cert-status-banner-title .tag {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.cert-status-banner-desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #4a8f60;
+  margin-top: 2px;
+}
+
+/* 再次认证：两个认证信息页签 */
+.cert-tabs {
+  display: flex;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+
+.cert-tab-panel {
+  min-height: 120px;
+}
+
+.cert-recert-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  background: var(--warning-weak);
+  border: 1px solid #ffd8a8;
+  border-radius: 8px;
+}
+
+.cert-recert-notice-icon {
+  flex: 0 0 auto;
+  color: var(--warning);
+  margin-top: 1px;
+}
+
+.cert-recert-notice-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.cert-recert-notice-body {
+  min-width: 0;
+}
+
+.cert-recert-notice-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ad4e00;
+  margin-bottom: 2px;
+}
+
+.cert-recert-notice-desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8c5a20;
+}
+
+.cert-section-title-tip {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+  margin-left: 8px;
+}
+
+.cert-section--prev .cert-kv-list {
+  padding: 10px 12px;
+  background: #f7f8fa;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.cert-diff-wrap {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cert-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+
+.cert-diff-table th,
+.cert-diff-table td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-all;
+  border-bottom: 1px solid var(--line);
+}
+
+.cert-diff-table th {
+  background: #f7f8fa;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.cert-diff-table th:first-child,
+.cert-diff-table td:first-child {
+  width: 130px;
+}
+
+.cert-diff-table td:nth-child(2) {
+  color: var(--text-3);
+}
+
+.cert-diff-table td:nth-child(3) {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.cert-diff-table tbody tr:last-child td {
+  border-bottom: 0;
+}

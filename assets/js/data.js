@@ -593,7 +593,9 @@ window.APP_DATA = (function () {
             }
           ]
         },
-        { id: "invoke-list", name: "调用列表", actions: [] }
+        { id: "invoke-list", name: "调用列表", actions: [] },
+        // 企业认证列表：页面查看权限（可查看认证列表及认证信息详情）；下一级「审核权限」为功能权限，勾选后方可审核
+        { id: "user-cert", name: "企业认证列表", actions: ["审核权限"] }
       ]
     },
     {
